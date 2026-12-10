@@ -1,0 +1,408 @@
+iata_code,ident,name,municipality,iso_country,type,scheduled_service
+AAT,ZWAT,Altay Xuedu Airport,Altay,CN,medium_airport,yes
+ACF,ZWAL,Aral Tarim Airport,Aral,CN,small_airport,yes
+ACX,ZUYI,Xingyi Wanfenglin Airport,Xingyi,CN,medium_airport,yes
+AEB,ZGBS,Baise (Bose) Bama Airport,Baise (Tianyang),CN,medium_airport,yes
+AEQ,AEQ,Ar Horqin Airport,Chifeng,CN,small_airport,no
+AHJ,ZUHY,Hongyuan Airport,Ngawa (Hongyuan),CN,medium_airport,no
+AKA,ZLAK,Ankang Fuqiang Airport,Ankang (Hanbin),CN,small_airport,yes
+AKU,ZWAK,Aksu Hongqipo Airport,Aksu (Onsu),CN,medium_airport,yes
+AOG,ZYAS,Anshan Teng'ao Airport / Anshan Air Base,Anshan,CN,medium_airport,yes
+APJ,CN-0354,Ali Pulan Airport,Burang Town,CN,medium_airport,no
+AQG,ZSAQ,Anqing Tianzhushan Airport / Anqing North Air Base,Anqing,CN,medium_airport,yes
+AVA,ZUAS,Anshun Huangguoshu Airport,Anshun (Xixiu),CN,medium_airport,yes
+AXF,AXF,Alxa Left Banner Bayanhot Airport,Bayanhot,CN,medium_airport,yes
+AYN,ZHAY,Anyang Yindu Airport,Anyang,CN,small_airport,no
+AZJ,ZSDL,Zhenjiang Dalu Airport,Zhenjiang,CN,small_airport,no
+BAR,ZJQH,Qionghai Bo'ao Airport,Qionghai (Basuo),CN,medium_airport,yes
+BAV,ZBOW,Baotou Donghe International Airport,Baotou,CN,large_airport,yes
+BCJ,ZUBC,Beichuan Yongchang Airport,Mianyang,CN,small_airport,no
+BFJ,ZUBJ,Bijie Feixiong Airport,Bijie,CN,medium_airport,yes
+BFU,ZSBB,Bengbu Renheji Airport,Bengbu,CN,medium_airport,no
+BFY,CN-0476,Bengbu Tenghu Airport,Bengbu,CN,medium_airport,yes
+BHY,ZGBH,Beihai Fucheng Airport,Beihai,CN,medium_airport,yes
+BKV,CN-0414,Bailing Airport,Bailingmiao,CN,small_airport,no
+BPE,ZBDH,Qinhuangdao Beidaihe Airport,Qinhuangdao (Changli),CN,medium_airport,yes
+BPL,ZWBL,Bole Alashankou Airport,Bole,CN,medium_airport,yes
+BPX,ZUBD,Qamdo Bangda Airport,Bangda,CN,medium_airport,yes
+BSD,ZPBS,Baoshan Yunrui Airport,Baoshan (Longyang),CN,medium_airport,yes
+BZJ,CN-0413,Bozhou Airport (under construction),Bozhou,CN,small_airport,no
+BZX,CN-0062,Bazhong Enyang Airport,Bazhong,CN,medium_airport,yes
+CAN,ZGGG,Guangzhou Baiyun International Airport,Guangzhou (Huadu),CN,large_airport,yes
+CBZ,CN-0218,Binzhou Dagao General Aviation Airport,Binzhou,CN,small_airport,no
+CDE,ZBCD,Chengde Puning Airport,Chengde,CN,medium_airport,yes
+CGD,ZGCD,Changde Taohuayuan Airport,Changde (Dingcheng),CN,medium_airport,yes
+CGO,ZHCC,Zhengzhou Xinzheng International Airport,Zhengzhou,CN,large_airport,yes
+CGQ,ZYCC,Changchun Longjia International Airport,Changchun,CN,large_airport,yes
+CHG,ZYCY,Chaoyang Airport,"Shuangta, Chaoyang",CN,medium_airport,yes
+CIF,ZBCF,Chifeng Yulong Airport,Chifeng,CN,medium_airport,yes
+CIH,ZBCZ,Changzhi Wangcun Airport,Changzhi,CN,small_airport,yes
+CKG,ZUCK,Chongqing Jiangbei International Airport,Chongqing,CN,large_airport,yes
+CNI,ZYCH,Changhai Dachangshandao Airport,Dalian (Changhai),CN,small_airport,yes
+CQW,ZUWL,Chongqing Xiannüshan Airport,Wulong,CN,medium_airport,yes
+CSX,ZGHA,Changsha Huanghua International Airport,Changsha (Changsha),CN,large_airport,yes
+CTU,ZUUU,Chengdu Shuangliu International Airport,Chengdu (Shuangliu),CN,large_airport,yes
+CWJ,ZPCW,Cangyuan Washan Airport,Lincang (Cangyuan),CN,medium_airport,yes
+CZX,ZSCG,Changzhou Benniu International Airport,Changzhou,CN,medium_airport,yes
+DAT,ZBDT,Datong Yungang International Airport,Datong,CN,large_airport,yes
+DAX,ZUDX,Dachuan Airport,Dazhou (Daxian),CN,small_airport,yes
+DBC,ZYBA,Baicheng Chang'an Airport,Baicheng,CN,medium_airport,yes
+DCY,ZUDC,Daocheng Yading Airport,Garzê (Daocheng),CN,medium_airport,yes
+DDG,ZYDD,Dandong Langtou International Airport,Dandong (Zhenxing),CN,medium_airport,yes
+DDR,CN-0236,Shigatse Tingri Airport,Xigazê (Dingri),CN,medium_airport,yes
+DEJ,ZUDJ,Tongren Dejiang Airport (Under Construction),Tongren,CN,medium_airport,no
+DEQ,DEQ,Deqing Moganshan Airport,Huzhou,CN,small_airport,no
+DFA,CN-0073,Shangluo Airport,Shangluo (Danfeng),CN,small_airport,no
+DHH,ZWLK,Barkol Dahe Airport,Barkol,CN,medium_airport,no
+DIG,ZPDQ,Diqing Shangri-La Airport,Diqing (Shangri-La),CN,medium_airport,yes
+DLC,ZYTL,Dalian Zhoushuizi International Airport,Dalian (Ganjingzi),CN,large_airport,yes
+DLU,ZPDL,Dali Fengyi Airport,Dali (Xiaguan),CN,medium_airport,yes
+DNH,ZLDH,Dunhuang Mogao International Airport,Dunhuang,CN,large_airport,yes
+DOY,ZSDY,Dongying Shengli Airport,Dongying (Kenli),CN,medium_airport,yes
+DQA,ZYDQ,Daqing Sartu Airport,Daqing,CN,small_airport,yes
+DSN,ZBDS,Ordos Ejin Horo International Airport,Ordos,CN,large_airport,yes
+DTU,ZYDU,Wudalianchi Dedu Airport,Heihe,CN,medium_airport,yes
+DWS,CN-0157,Morin Dawa Banner Airport,Hulunbuir,CN,small_airport,no
+DXJ,ZGXX,Xiangxi Biancheng Airport,Xiangxi,CN,small_airport,yes
+DYG,ZGDY,Zhangjiajie Hehua International Airport,Zhangjiajie (Yongding),CN,large_airport,yes
+DZH,ZUDA,Dazhou Jinya Airport,Dazhou (Dachuan),CN,medium_airport,yes
+DZU,ZUDZ,Dazu Air Base,Dazu,CN,small_airport,no
+EHU,ZHEC,Ezhou Huahu International Airport,Ezhou,CN,large_airport,yes
+EJN,EJN,Ejin Banner Taolai Airport,Ejin Banner,CN,small_airport,no
+ENH,ZHES,Enshi Xujiaping Airport,Enshi (Enshi),CN,medium_airport,yes
+ENY,ZLYA,Yan'an Nanniwan Airport,Yan'an (Baota),CN,medium_airport,yes
+ERL,ZBER,Erenhot Saiwusu International Airport,Erenhot,CN,medium_airport,yes
+FOC,ZSFZ,Fuzhou Changle International Airport,Fuzhou (Changle),CN,large_airport,yes
+FUG,ZSFY,Fuyang Xiguan Airport,"Yingzhou, Fuyang",CN,medium_airport,yes
+FUO,ZGFS,Foshan Shadi Airport,Foshan (Nanhai),CN,medium_airport,yes
+FYJ,ZYFY,Fuyuan Dongji Airport,Fuyuan,CN,medium_airport,yes
+FYN,ZWFY,Fuyun Koktokay Airport,Fuyun,CN,medium_airport,yes
+GHN,ZUGH,Guanghan Airport,Deyang (Guanghan),CN,medium_airport,no
+GMQ,ZLGL,Golog Maqên Airport,Golog (Maqên),CN,medium_airport,yes
+GOQ,ZLGM,Golmud Airport,Golmud,CN,medium_airport,yes
+GXH,ZLXH,Gannan Xiahe Airport,Gannan (Xiahe),CN,medium_airport,yes
+GYS,ZUGU,Guangyuan Panlong Airport,Guangyuan (Lizhou),CN,medium_airport,yes
+GYU,ZLGY,Guyuan Liupanshan Airport,Guyuan (Yuanzhou),CN,medium_airport,yes
+GZG,ZUGZ,Garze Gesar Airport,Garzê (Garzê),CN,small_airport,yes
+HAK,ZJHK,Haikou Meilan International Airport,Haikou (Meilan),CN,large_airport,yes
+HBQ,ZLHB,Haibei Qilian Airport,Haibei (Qilian),CN,small_airport,yes
+HCJ,ZGHC,Hechi Jinchengjiang Airport,Hechi (Jinchengjiang),CN,medium_airport,yes
+HCZ,ZGCZ,Chenzhou Beihu Airport,Chenzhou,CN,medium_airport,yes
+HDG,ZBHD,Handan Airport,Handan,CN,medium_airport,yes
+HEK,ZYHE,Heihe Aihui Airport,Heihe,CN,medium_airport,yes
+HET,CN-0418,Hohhot Shengle International Airport,Hohhot,CN,large_airport,yes
+HEW,CN-0238,Dongyang Hengdian General Airport,Jinhua (Dongyang),CN,small_airport,no
+HFE,ZSOF,Hefei Xinqiao International Airport,Hefei,CN,large_airport,yes
+HGH,ZSHC,Hangzhou Xiaoshan International Airport,Hangzhou,CN,large_airport,yes
+HIA,ZSSH,Huai'an Lianshui Airport,Huai'an,CN,large_airport,yes
+HJB,CN-0415,Hejing Bayinbuluke Airport,Hejing,CN,small_airport,yes
+HJJ,ZGCJ,Huaihua Zhijiang Airport,Huaihua,CN,medium_airport,yes
+HLD,ZBLA,Hulunbuir Hailar Airport,Hailar,CN,large_airport,yes
+HLH,ZBUL,Ulanhot Yilelite Airport,Ulanhot,CN,small_airport,yes
+HLJ,CN-0268,Zhaodong Beidahuang General Airport,Suihua,CN,small_airport,no
+HMI,ZWHM,Hami Airport,Hami,CN,medium_airport,yes
+HNG,CN-0117,Hainanzhou Gonghe Airport,Hainan (Gonghe),CN,medium_airport,no
+HNY,ZGHY,Hengyang Nanyue Airport,Hengyang,CN,medium_airport,yes
+HPG,ZHSN,Shennongjia Hongping Airport,Shennongjia (Hongping),CN,medium_airport,yes
+HQL,CN-0237,Tashikuergan Hongqilafu Airport,Tashikuergan,CN,medium_airport,yes
+HQQ,ZHQQ,Anyang Hongqiqu Airport,Anyang,CN,small_airport,yes
+HRB,ZYHB,Harbin Taiping International Airport,Harbin,CN,large_airport,yes
+HSC,CN-0079,Shaoguan Danxia Airport,Shaoguan,CN,medium_airport,yes
+HSF,ZYSD,Suifenhe Dongning Airport,Suifenhe,CN,small_airport,no
+HSJ,HSJ,Zhengzhou Shangjie Airport,Zhengzhou,CN,small_airport,no
+HSN,ZSZS,Zhoushan Putuoshan International Airport,Zhoushan,CN,large_airport,yes
+HTN,ZWTN,Hotan Airport,Hotan,CN,medium_airport,yes
+HTT,ZLHX,Huatugou Airport,Mengnai,CN,medium_airport,yes
+HUO,ZBHZ,Holingol Huolinhe Airport,Holingol,CN,medium_airport,yes
+HUZ,ZGHZ,Huizhou Pingtan Airport,Huizhou (Pingtan),CN,medium_airport,yes
+HXD,ZLDL,Haixi Delingha Airport,Delingha,CN,medium_airport,yes
+HYN,ZSLQ,Taizhou Luqiao Airport,Taizhou (Luqiao),CN,medium_airport,yes
+HZA,ZSHZ,Heze Mudan Airport,Heze (Dingtao),CN,medium_airport,yes
+HZG,ZLHZ,Hanzhong Chenggu Airport,Hanzhong (Chenggu),CN,medium_airport,yes
+HZH,ZUNP,Liping Airport,Liping,CN,medium_airport,yes
+HZU,HZU,Chengdu Huaizhou Airport,Chengdu (Jintang),CN,medium_airport,no
+INC,ZLIC,Yinchuan Hedong International Airport,Yinchuan,CN,large_airport,yes
+IQM,ZWCM,Qiemo Yudu Airport,Qiemo,CN,medium_airport,yes
+IQN,ZLQY,Qingyang Xifeng Airport,Qingyang (Xifeng),CN,medium_airport,yes
+JBK,CN-0417,Qitai Jiangbulake Airport,Qitai,CN,small_airport,yes
+JDE,CN-0253,Jiande Qiandaohu General Airport,Hangzhou,CN,medium_airport,no
+JDZ,ZSJD,Jingdezhen Luojia Airport,Jingdezhen,CN,medium_airport,yes
+JGD,ZYJD,Daxing'anling Elunchun Airport,Jiagedaqi,CN,medium_airport,yes
+JGN,ZLJQ,Jiayuguan International Airport,Jiayuguan,CN,large_airport,yes
+JGS,CN-0081,Jinggangshan Airport,Ji'an,CN,medium_airport,yes
+JHG,ZPJH,Xishuangbanna Gasa International Airport,Jinghong (Gasa),CN,large_airport,yes
+JIC,ZLJC,Jinchang Jinchuan Airport,Jinchang,CN,medium_airport,yes
+JIL,ZYJL,Jilin Ertaizi Airport,Jilin,CN,small_airport,no
+JIQ,ZUQJ,Qianjiang Wulingshan Airport,Qianjiang,CN,medium_airport,yes
+JIU,ZSJJ,Jiujiang Lushan Airport,Jiujiang,CN,small_airport,yes
+JJN,ZSQZ,Quanzhou Jinjiang International Airport,Quanzhou,CN,large_airport,yes
+JMJ,ZPJM,Lancang Jingmai Airport,Pu'er (Lancang),CN,medium_airport,yes
+JMU,ZYJM,Jiamusi Songjiang International Airport,Jiamusi,CN,medium_airport,yes
+JNG,ZSJG,Jining Da'an Airport,Jining,CN,medium_airport,yes
+JNH,CN-0154,Jiaxing Nanhu Airport,"Xiuzhou, Hangzhou",CN,medium_airport,yes
+JNZ,ZYJZ,Jinzhou Bay Airport,Jinzhou (Linghai),CN,medium_airport,yes
+JRJ,CN-0347,Ganzhou Ruijin Airport,Ganzhou,CN,small_airport,no
+JSJ,ZYJS,Jiansanjiang Shidi Airport,Jiansanjiang,CN,medium_airport,yes
+JUH,JUH,Chizhou Jiuhuashan Airport,Chizhou,CN,small_airport,yes
+JUZ,ZSJU,Quzhou Airport,Quzhou (Kezheng),CN,medium_airport,yes
+JXA,ZYJX,Jixi Xingkaihu Airport,Jixi,CN,medium_airport,yes
+JZH,ZUJZ,Jiuzhai Huanglong Airport,Ngawa (Songpan),CN,medium_airport,yes
+KCA,ZWKC,Kuqa Qiuci Airport,Kuqa,CN,small_airport,yes
+KGT,ZUKD,Kangding Airport,Garzê (Kangding),CN,medium_airport,yes
+KHG,ZWSH,Kashgar Laining International Airport,Kashgar,CN,large_airport,yes
+KHN,ZSCN,Nanchang Changbei International Airport,Nanchang,CN,large_airport,yes
+KJH,ZUKJ,Kaili Huangping Airport,Kaili  (Huangping),CN,medium_airport,yes
+KJI,ZWKN,Burqin Kanas Airport,Burqin,CN,medium_airport,yes
+KMG,ZPPP,Kunming Changshui International Airport,Kunming,CN,large_airport,yes
+KOW,ZSGZ,Ganzhou Huangjin Airport,Ganzhou,CN,small_airport,yes
+KRL,ZWKL,Korla Licheng Airport,Korla,CN,medium_airport,yes
+KRY,ZWKM,Karamay Airport,Karamay,CN,small_airport,yes
+KWE,ZUGY,Guiyang Longdongbao International Airport,Guiyang (Nanming),CN,large_airport,yes
+KWL,ZGKL,Guilin Liangjiang International Airport,Guilin (Lingui),CN,large_airport,yes
+LCS,CN-0384,Longchuan Guangsong Airport,Dehong (Longchuan),CN,small_airport,no
+LCT,CN-0177,Shijiazhuang Luancheng Airport,Shijiazhuang,CN,small_airport,no
+LCX,ZSLO,Liancheng Guanzhishan Airport,Longyan (Liancheng),CN,medium_airport,yes
+LDS,ZYLD,Yichun Lindu Airport,Yichun,CN,medium_airport,yes
+LFH,CN-0385,Lanping Fenghua General Airport,Lanping Bai,CN,small_airport,no
+LFQ,ZBLF,Linfen Yaodu Airport,Linfen (Yaodu),CN,medium_airport,yes
+LGZ,ZUSH,Shannan Longzi Airport,Shannan,CN,small_airport,yes
+LHK,ZHGH,Guangzhou MR Air Base / Guanghua Airport,Xiangyang (Laohekou),CN,medium_airport,no
+LHW,ZLLL,Lanzhou Zhongchuan International Airport,Lanzhou (Yongdeng),CN,large_airport,yes
+LIA,ZULP,Liangping Airport,Liangping,CN,small_airport,no
+LIJ,CN-0422,Lishui Airport,Lishui (Liandu),CN,small_airport,no
+LJG,ZPLJ,Lijiang Sanyi International Airport,Lijiang,CN,large_airport,yes
+LLB,ZULB,Libo Airport,Qiannan (Libo),CN,small_airport,yes
+LLF,ZGLG,Yongzhou Lingling Airport,Yongzhou,CN,medium_airport,yes
+LLV,ZBLL,Lüliang Dawu Airport,Lüliang,CN,medium_airport,yes
+LNJ,ZPLC,Lincang Boshang Airport,Lincang,CN,medium_airport,yes
+LNL,ZLLN,Longnan Chengzhou Airport,Longnan (Cheng),CN,medium_airport,yes
+LPF,ZUPS,Liupanshui Yuezhao Airport,Liupanshui (Zhongshan),CN,medium_airport,yes
+LSG,CN-0249,Leshan Airport,Leshan (Wutongqiao),CN,medium_airport,yes
+LUM,ZPMS,Dehong Mangshi International Airport,Dehong (Mangshi),CN,medium_airport,yes
+LXA,ZULS,Lhasa Gonggar International Airport,Shannan (Gonggar),CN,large_airport,yes
+LYA,ZHLY,Luoyang Beijiao Airport,Luoyang (Laocheng),CN,large_airport,yes
+LYG,ZSLG,Lianyungang Huaguoshan International Airport,Lianyungang,CN,large_airport,yes
+LYI,ZSLY,Linyi Qiyang Airport,Linyi (Hedong),CN,medium_airport,yes
+LZG,LZG,Langzhong Gucheng Airport,Nanchong (Langzhong),CN,medium_airport,yes
+LZH,ZGZH,Liuzhou Bailian Airport / Bailian Air Base,Liuzhou (Liujiang),CN,medium_airport,yes
+LZO,ZULZ,Luzhou Yunlong Airport,Luzhou (Yunlong),CN,medium_airport,yes
+LZY,ZUNZ,Nyingchi Mainling Airport,Nyingchi (Mainling),CN,medium_airport,yes
+MDG,ZYMD,Mudanjiang Hailang International Airport,Mudanjiang,CN,medium_airport,yes
+MIG,ZUMY,Mianyang Nanjiao Airport,Mianyang (Fucheng),CN,medium_airport,yes
+MXZ,ZGMX,Meizhou Meixian Changgangji International Airport,Meizhou (Meixian),CN,small_airport,yes
+NAO,ZUNC,Nanchong Gaoping Airport,Nanchong (Gaoping),CN,small_airport,yes
+NAY,CN-0445,Beijing Nanyuan Airport,Beijing,CN,small_airport,no
+NBS,ZYBS,Changbaishan Airport,Baishan,CN,medium_airport,yes
+NDG,ZYQQ,Qiqihar Sanjiazi Airport,Qiqihar,CN,large_airport,yes
+NGB,ZSNB,Ningbo Lishe International Airport,Ningbo,CN,large_airport,yes
+NGQ,ZUAL,Ngari Gunsa Airport,Shiquanhe,CN,medium_airport,yes
+NJJ,NJJ,Nenjiang Melgen Airport,Heihe,CN,small_airport,no
+NKG,ZSNJ,Nanjing Lukou International Airport,Nanjing,CN,large_airport,yes
+NLH,NLH,Ninglang Luguhu Airport,Ninglang,CN,medium_airport,yes
+NLT,ZWNL,Xinyuan Nalati Airport,Xinyuan,CN,medium_airport,yes
+NNG,ZGNN,Nanning Wuxu International Airport,Nanning (Jiangnan),CN,large_airport,yes
+NNY,ZHNY,Nanyang Jiangying Airport,Nanyang (Wancheng),CN,small_airport,yes
+NTG,ZSNT,Nantong Xingdong International Airport,Nantong (Tongzhou),CN,medium_airport,yes
+NZH,ZBMZ,Manzhouli Xijiao Airport,Manzhouli,CN,medium_airport,yes
+NZL,ZBZL,Zhalantun Genghis Khan Airport,Zhalantun,CN,medium_airport,yes
+OHE,ZYMH,Mohe Gulian Airport,Mohe,CN,medium_airport,yes
+OTO,CN-0427,Otog Banner Wulan Airport,Wulan,CN,small_airport,no
+OTQ,CN-0416,Otog Front Banner Oljoq Airport,Otog Front Banner,CN,small_airport,no
+PEK,ZBAA,Beijing Capital International Airport,Beijing,CN,large_airport,yes
+PFA,CN-0193,Harbin Pingfang Airport,Harbin,CN,small_airport,no
+PKX,ZBAD,Beijing Daxing International Airport,Beijing,CN,large_airport,yes
+PNJ,CN-0217,Penglai Shahekou Airport,Yantai,CN,small_airport,no
+PVG,ZSPD,Shanghai Pudong International Airport,Shanghai (Pudong),CN,large_airport,yes
+PZI,ZUZH,Panzhihua Bao'anying Airport,Panzhihua (Renhe),CN,medium_airport,yes
+QSZ,ZWSC,Shache Airport,Shache,CN,medium_airport,yes
+RHT,RHT,Alxa Right Banner Badanjilin Airport,Badanjilin,CN,small_airport,yes
+RIZ,ZSRZ,Rizhao Shanzihe Airport,Rizhao (Donggang),CN,medium_airport,yes
+RKZ,ZURK,Xigaze Peace Airport / Shigatse Air Base,Xigazê (Samzhubzê),CN,large_airport,yes
+RLK,ZBYZ,Bayannur Tianjitai Airport,Bayannur,CN,medium_airport,yes
+RQA,ZWRQ,Ruoqiang Loulan Airport,Ruoqiang Town,CN,medium_airport,yes
+RUG,ZSRG,Rugao Air Base,Rugao (Nantong),CN,medium_airport,no
+SHA,ZSSS,Shanghai Hongqiao International Airport,Shanghai (Minhang),CN,large_airport,yes
+SHE,ZYTX,Shenyang Taoxian International Airport,Shenyang,CN,large_airport,yes
+SHF,ZWHZ,Shihezi Huayuan Airport,Shihezi,CN,small_airport,yes
+SHS,ZHJZ,Jingzhou Shashi Airport,Jingzhou (Shashi),CN,medium_airport,yes
+SIA,ZLSN,Xi'an Xiguan Airport,Xi'an (Baqiao),CN,medium_airport,no
+SJW,ZBSJ,Shijiazhuang Zhengding International Airport,Shijiazhuang,CN,large_airport,yes
+SQD,ZSSR,Shangrao Sanqingshan Airport,Shangrao (Hengfeng),CN,medium_airport,yes
+SQJ,ZSSM,Sanming Shaxian Airport,Sanming (Sha),CN,medium_airport,yes
+SWA,ZGOW,Jieyang Chaoshan International Airport,Jieyang (Rongcheng),CN,large_airport,yes
+SXJ,ZWSS,Shanshan Airport,Shanshan,CN,medium_airport,no
+SYM,ZPSM,Pu'er Simao Airport,Pu'er,CN,small_airport,yes
+SYX,ZJSY,Sanya Phoenix International Airport,Sanya (Tianya),CN,large_airport,yes
+SZH,ZBSG,Shuozhou Zirun Airport,Shuozhou,CN,medium_airport,yes
+SZV,ZSSZ,Suzhou Guangfu Airport,Suzhou,CN,medium_airport,no
+SZX,ZGSZ,Shenzhen Bao'an International Airport,Shenzhen,CN,large_airport,yes
+TAO,ZSQD,Qingdao Jiaodong International Airport,Qingdao (Jiaozhou),CN,large_airport,yes
+TCG,ZWTC,Tacheng Qianquan Airport,Tacheng,CN,small_airport,yes
+TCZ,ZUTC,Tengchong Tuofeng Airport,Baoshan (Tengchong),CN,medium_airport,yes
+TEN,ZUTR,Tongren Fenghuang Airport,Tongren (Daxing),CN,medium_airport,yes
+TFU,ZUTF,Chengdu Tianfu International Airport,Chengdu (Jianyang),CN,large_airport,yes
+TGO,ZBTL,Tongliao Airport,Tongliao,CN,medium_airport,yes
+THQ,ZLTS,Tianshui Maijishan Airport,Tianshui (Maiji),CN,medium_airport,yes
+TLQ,ZWTL,Turpan Jiaohe Airport,Turpan,CN,medium_airport,yes
+TNA,ZSJN,Jinan Yaoqiang International Airport,Jinan (Licheng),CN,large_airport,yes
+TNH,ZYTN,Tonghua Sanyuanpu Airport,Tonghua,CN,medium_airport,yes
+TSN,ZBTJ,Tianjin Binhai International Airport,Tianjin,CN,large_airport,yes
+TVS,ZBSN,Tangshan Sannühe Airport,Tangshan (Fengrun),CN,small_airport,yes
+TWC,TWC,Tumxuk Tangwangcheng Airport,Tumxuk,CN,small_airport,yes
+TXN,ZSTX,Huangshan Tunxi International Airport,Huangshan,CN,large_airport,yes
+TYC,CN-0300,Taiyuan Yaocheng Airport,Taiyuan,CN,small_airport,no
+TYN,ZBYN,Taiyuan Wusu International Airport,Taiyuan,CN,large_airport,yes
+UCB,ZBUC,Ulanqab Jining Airport,Ulanqab,CN,medium_airport,yes
+URC,ZWWW,Ürümqi Tianshan International Airport,Ürümqi,CN,large_airport,yes
+UYN,ZLYL,Yulin Yuyang Airport,Yulin,CN,medium_airport,yes
+WDS,ZHSY,Shiyan Wudangshan Airport,Shiyan (Maojian),CN,medium_airport,yes
+WEF,ZSWF,Weifang Nanyuan Airport,Weifang (Kuiwen),CN,medium_airport,yes
+WEH,ZSWH,Weihai Dashuibo Airport,Weihai,CN,medium_airport,yes
+WGN,ZGSY,Shaoyang Wugang Airport,Shaoyang (Wugang),CN,medium_airport,yes
+WHA,ZSWA,Wuhu Xuanzhou Airport,Wuhu,CN,medium_airport,yes
+WHN,CN-0178,Wuhan Hannan Municipal Airport,Wuhan (Hannan),CN,medium_airport,no
+WHU,ZSWU,Wuhu Wanli Airport / Wuhu Air Base,Wuhu,CN,small_airport,no
+WMT,ZUMT,Zunyi Maotai Airport,Zunyi,CN,medium_airport,yes
+WNH,ZPWS,Wenshan Puzhehei Airport,Wenshan,CN,small_airport,yes
+WNZ,ZSWZ,Wenzhou Longwan International Airport,Wenzhou (Longwan),CN,large_airport,yes
+WRH,CN-0329,Wuerhe Airport,Orku,CN,small_airport,no
+WSK,ZUWS,Chongqing Wushan Airport,Wushan,CN,small_airport,yes
+WUA,ZBUH,Wuhai Airport,Wuhai,CN,medium_airport,yes
+WUH,ZHHH,Wuhan Tianhe International Airport,Wuhan (Huangpi),CN,large_airport,yes
+WUS,ZSWY,Nanping Wuyishan Airport,Wuyishan,CN,medium_airport,yes
+WUT,ZBXZ,Xinzhou Wutaishan Airport,Xinzhou,CN,small_airport,yes
+WUX,ZSWX,Sunan Shuofang International Airport,Wuxi,CN,large_airport,yes
+WUZ,ZGWZ,Wuzhou Xijiang Airport,Tangbu,CN,medium_airport,yes
+WXN,ZUWX,Wanzhou Wuqiao Airport,Wanzhou,CN,small_airport,yes
+WZQ,WZQ,Urad Middle Banner Airport,Urad Middle Banner,CN,small_airport,no
+XAI,ZHXY,Xinyang Minggang Airport,Xinyang,CN,medium_airport,yes
+XEN,ZYXC,Xingcheng Air Base,Huludao (Xingcheng),CN,medium_airport,no
+XFN,ZHXF,Xiangyang Liuji Airport,Xiangyang (Xiangzhou),CN,medium_airport,yes
+XIC,ZUXC,Xichang Qingshan Airport,Liangshan (Xichang),CN,medium_airport,yes
+XIL,ZBXH,Xilinhot Airport,Xilinhot,CN,medium_airport,yes
+XIN,ZGXN,Xingning Air Base,Meizhou (Xingning),CN,small_airport,no
+XIY,ZLXY,Xi'an Xianyang International Airport,Xi'an,CN,large_airport,yes
+XMN,ZSAM,Xiamen Gaoqi International Airport,Xiamen,CN,large_airport,yes
+XNN,ZLXN,Xining Caojiabao International Airport,Haidong (Huzhu Tu Autonomous County),CN,large_airport,yes
+XNT,ZBXT,Xingtai Dalian Airport,Xingtai,CN,small_airport,no
+XRQ,XRQ,New Barag Right Banner Baogede Airport,New Barag Right Banner,CN,small_airport,no
+XUZ,ZSXZ,Xuzhou Guanyin International Airport,Xuzhou,CN,medium_airport,yes
+YBP,ZUYB,Yibin Wuliangye Airport,Yibin (Cuiping),CN,medium_airport,yes
+YCU,ZBYC,Yuncheng Yanhu International Airport,Yuncheng (Yanhu),CN,large_airport,yes
+YEH,CN-0362,Yinchuan Yueyahu Airport,Yinchuan,CN,small_airport,no
+YGA,YGA,Yongchuan Da'an General Airport,Chongqing,CN,small_airport,no
+YHJ,CN-0423,Nanchang Yaohu Airport,Nanchang,CN,small_airport,no
+YIC,ZSYC,Yichun Mingyueshan Airport,Yichun,CN,medium_airport,yes
+YIE,ZBES,Arxan Yi'ershi Airport,Arxan,CN,medium_airport,yes
+YIH,ZHYC,Yichang Sanxia Airport,Yichang (Xiaoting),CN,medium_airport,yes
+YIN,ZWYN,Ili Yining International Airport,Ili (Yining / Ghulja),CN,medium_airport,yes
+YIW,ZSYW,Yiwu Airport,Yiwu/Jinhua,CN,large_airport,yes
+YKH,ZYYK,Yingkou Lanqi Airport,Yingkou (Laobian),CN,medium_airport,yes
+YLX,ZGYL,Yulin Fumian Airport,Yulin,CN,medium_airport,yes
+YNJ,ZYYJ,Yanji Chaoyangchuan Airport,Yanji,CN,medium_airport,yes
+YNT,ZSYT,Yantai Penglai International Airport,Yantai,CN,large_airport,yes
+YNZ,ZSYN,Yancheng Nanyang International Airport,Yancheng (Tinghu),CN,large_airport,yes
+YSQ,ZYSQ,Songyuan Chaganhu Airport,Qian Gorlos Mongol Autonomous County,CN,medium_airport,yes
+YTW,ZWYT,Yutian Wanfang Airport,Hotan (Yutian),CN,small_airport,yes
+YTY,ZSYA,Yangzhou Taizhou Airport,Yangzhou,CN,medium_airport,yes
+YUA,ZPYM,Yuanmou Air Base,Chuxiong (Yuanmou),CN,medium_airport,no
+YUS,ZLYS,Yushu Batang Airport,Yushu (Batang),CN,medium_airport,yes
+YYA,ZGYY,Yueyang Sanhe Airport,Yueyang (Yueyanglou),CN,medium_airport,yes
+YZY,ZLZY,Zhangye Ganzhou Airport,Zhangye (Ganzhou),CN,medium_airport,yes
+ZAT,CN-0421,Zhaotong Zhaoyang Airport,Zhaotong,CN,medium_airport,yes
+ZFL,CN-0359,Zhaosu Tianma Airport,Zhaosu,CN,small_airport,yes
+ZGN,CN-0412,Zhongshan Ferry Port,Zhongshan,CN,seaplane_base,no
+ZHA,ZGZJ,Zhanjiang Wuchuan International Airport,Zhanjiang,CN,large_airport,yes
+ZHY,ZLZW,Zhongwei Shapotou Airport,Zhongwei (Shapotou),CN,medium_airport,yes
+ZKL,CN-0051,Zigong Fengming Airport,Zigong (Gongjing),CN,small_airport,no
+ZQZ,ZBZJ,Zhangjiakou Ningyuan Airport,Zhangjiakou,CN,medium_airport,yes
+ZUH,ZGSD,Zhuhai Jinwan Airport,Zhuhai (Jinwan),CN,large_airport,yes
+ZYI,ZUZY,Zunyi Xinzhou Airport,Zunyi,CN,medium_airport,yes
+ZZH,CN-0419,Zaozhuang Yiyun Airport,Zaozhuang,CN,small_airport,yes
+AAH,EDKA,Aachen-Merzbrück Airport,Aachen,DE,small_airport,no
+AGB,EDMA,Augsburg Airport,Augsburg,DE,medium_airport,no
+AGE,EDWG,Wangerooge Airport,Wangerooge,DE,small_airport,yes
+AOC,EDAC,Leipzig–Altenburg Airport,Nobitz,DE,medium_airport,no
+BBH,EDBH,Stralsund-Barth Airport,Barth,DE,small_airport,no
+BBJ,EDRB,Bitburg Airport,Bitburg,DE,small_airport,no
+BER,EDDB,Berlin Brandenburg Airport,Berlin,DE,large_airport,yes
+BFE,EDLI,Bielefeld Airport,Bielefeld,DE,medium_airport,no
+BMK,EDWR,Borkum Airport,Borkum,DE,small_airport,yes
+BMR,EDWZ,Baltrum Airport,Baltrum,DE,small_airport,yes
+BRE,EDDW,Bremen Airport,Bremen,DE,large_airport,yes
+BWE,EDVE,Braunschweig-Wolfsburg Airport,Braunschweig,DE,medium_airport,no
+BYU,EDQD,Bayreuth Airport,Bindlach,DE,medium_airport,no
+CGN,EDDK,Cologne Bonn Airport,Köln (Cologne),DE,large_airport,yes
+CSO,EDBC,Cochstedt Airport,Hecklingen,DE,small_airport,no
+DRS,EDDC,Dresden Airport,Dresden,DE,large_airport,yes
+DTM,EDLW,Dortmund Airport,Dortmund,DE,large_airport,yes
+DUS,EDDL,Düsseldorf Airport,Düsseldorf,DE,large_airport,yes
+EIB,EDGE,Eisenach-Kindel Airport,Hörselberg-Hainich,DE,medium_airport,no
+EME,EDWE,Emden Airport,Emden,DE,small_airport,yes
+ERF,EDDE,Erfurt-Weimar Airport,Erfurt,DE,large_airport,yes
+ESS,EDLE,Essen-Mülheim Airport,Essen,DE,small_airport,no
+EUM,EDHN,Neumünster Airport,Neumünster,DE,small_airport,no
+FCN,ETMN,Sea-Airport Cuxhaven/Nordholz / Nordholz Naval Airbase,Wurster Nordseeküste,DE,medium_airport,yes
+FDH,EDNY,Bodensee Airport Friedrichshafen,Friedrichshafen,DE,large_airport,yes
+FKB,EDSB,Karlsruhe Baden-Baden Airport,Rheinmünster,DE,large_airport,yes
+FLF,EDXF,Flensburg-Schäferhaus Airport,Flensburg,DE,small_airport,no
+FMM,EDJA,Memmingen Allgau Airport,Memmingen,DE,large_airport,yes
+FMO,EDDG,Münster Osnabrück Airport,Greven,DE,large_airport,yes
+FNB,EDBN,Neubrandenburg Trollenhagen Airport,Trollenhagen,DE,medium_airport,no
+FRA,EDDF,Frankfurt Main Airport,Frankfurt am Main,DE,large_airport,yes
+FRZ,ETHF,Fritzlar Army Airfield,Fritzlar,DE,medium_airport,no
+GHF,EDQG,Giebelstadt Airport,Giebelstadt,DE,small_airport,no
+GKE,ETNG,Geilenkirchen Air Base,Geilenkirchen,DE,medium_airport,no
+GTI,EDCG,Rügen Airport,Dreschvitz,DE,small_airport,no
+GWT,EDXW,Westerland Sylt Airport,Sylt,DE,medium_airport,yes
+HAJ,EDDV,Hannover Airport,Hannover,DE,large_airport,yes
+HAM,EDDH,Hamburg Helmut Schmidt Airport,Hamburg,DE,large_airport,yes
+HDF,EDAH,Heringsdorf Airport,Zirchow,DE,medium_airport,yes
+HEI,EDXB,Heide-Büsum Airport,Oesterdeichstrich,DE,small_airport,yes
+HGL,EDXH,Helgoland-Düne Airport,Helgoland,DE,small_airport,yes
+HHN,EDFH,Frankfurt-Hahn Airport,Frankfurt am Main (Lautzenhausen),DE,large_airport,yes
+HOQ,EDQM,Hof-Plauen Airport,Hof,DE,medium_airport,no
+IES,EDAU,Riesa-Göhlis Airport,Riesa,DE,small_airport,no
+IGS,ETSI,Ingolstadt Manching Airport,Manching,DE,medium_airport,no
+ILH,ETIK,Illesheim Army Heliport,Illesheim,DE,heliport,no
+IZE,EDHF,Itzehoe Hungriger Wolf Airfield,Hohenlockstedt,DE,small_airport,no
+JUI,EDWJ,Juist Airport,Juist,DE,small_airport,yes
+KEL,EDHK,Kiel-Holtenau Airport,Kiel,DE,medium_airport,no
+KOQ,EDCK,Köthen Airport,Köthen (Anhalt),DE,small_airport,no
+KSF,EDVK,Kassel Airport,Calden,DE,large_airport,yes
+KZG,ETIN,Kitzingen Airfield,Kitzingen,DE,small_airport,no
+LBC,EDHL,Lübeck Blankensee Airport,Lübeck,DE,medium_airport,yes
+LEJ,EDDP,Leipzig/Halle Airport,Schkeuditz,DE,large_airport,yes
+LGO,EDWL,Langeoog Airport,Langeoog,DE,small_airport,no
+LHA,EDTL,Lahr Airport,Lahr/Schwarzwald,DE,medium_airport,no
+MGL,EDLN,Mönchengladbach Airport,Mönchengladbach,DE,medium_airport,no
+MHG,EDFM,Mannheim-City Airport,Mannheim,DE,medium_airport,yes
+MUC,EDDM,Munich Airport,Munich,DE,large_airport,yes
+NOD,EDWS,Norden-Norddeich Airport,Norddeich,DE,small_airport,yes
+NRD,EDWY,Norderney Airport,Norderney,DE,small_airport,yes
+NRN,EDLV,Weeze (Niederrhein) Airport,Weeze,DE,large_airport,yes
+NUE,EDDN,Nuremberg Airport,Nuremberg,DE,large_airport,yes
+OBF,EDMO,Oberpfaffenhofen Airport,Weßling,DE,medium_airport,no
+OHR,EDXY,Wyk auf Föhr Airport,Wyk auf Föhr,DE,small_airport,no
+PAD,EDLP,Paderborn Lippstadt Airport,Büren,DE,large_airport,yes
+PEF,EDCP,Peenemünde Airport,Peenemünde,DE,small_airport,no
+PSH,EDXO,Sankt Peter-Ording Airport,Sankt Peter-Ording,DE,small_airport,no
+QHU,EDXJ,Husum-Schwesing Airport,Husum,DE,small_airport,no
+RBM,EDMS,Straubing Airport,Atting,DE,small_airport,no
+REB,EDAX,Müritz Airpark,Lärz,DE,small_airport,no
+RLG,ETNL,Rostock-Laage Airport,Laage,DE,medium_airport,yes
+RMS,ETAR,Ramstein Air Base,Ramstein-Miesenbach,DE,medium_airport,no
+SCN,EDDR,Saarbrücken Airport,Saarbrücken,DE,medium_airport,yes
+SGE,EDGS,Siegerland Airport,Burbach,DE,medium_airport,no
+SPM,ETAD,Spangdahlem Air Base,Trier,DE,medium_airport,no
+STR,EDDS,Stuttgart Airport,Stuttgart,DE,large_airport,yes
+URD,EDQE,Burg Feuerstein Airport,Ebermannstadt,DE,small_airport,no
+VAC,EDWU,Varrelbusch Airfield,Cloppenburg,DE,small_airport,no
+WBG,ETNS,Schleswig Air Base,Jagel,DE,medium_airport,no
+WIE,ETOU,Wiesbaden Army Airfield,Wiesbaden,DE,medium_airport,no
+WVN,EDWI,JadeWeser Airport,Wilhelmshaven,DE,small_airport,no
+XFW,EDHI,Hamburg-Finkenwerder Airport,Hamburg,DE,medium_airport,no
+ZOE,EDGL,Ludwigshafen Accident Hospital Heliport,Ludwigshafen am Rhein,DE,heliport,no
+ZQW,EDRZ,Zweibrücken Airport,Zweibrücken,DE,small_airport,no
+HHP,VHST,Shun Tak Heliport,Central and Western,HK,heliport,yes
+HKG,VHHH,Hong Kong International Airport,Hong Kong,HK,large_airport,yes

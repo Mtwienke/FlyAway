@@ -1,0 +1,6 @@
+services:
+  flyaway:
+    environment:
+      FLYAWAY_BROWSER_BRIDGE: ${FLYAWAY_BROWSER_BRIDGE:-http://host.docker.internal:8765}
+      FLYAWAY_BROWSER_TOKEN: ${FLYAWAY_BROWSER_TOKEN:?Load data/browser.env with --env-file}
+      FLYAWAY_DEFAULT_PROFILE: ${FLYAWAY_DEFAULT_PROFILE:-china-germany-browser-pilot}

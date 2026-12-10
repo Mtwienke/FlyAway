@@ -1,0 +1,128 @@
+{
+  "default_profile": "china-germany",
+  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai"},
+  "retention": {"raw_days": 14, "history_days": 365},
+  "profiles": {
+    "china-germany": {
+      "description": "Xi'an and China/Hong Kong to Germany · January 2027",
+      "trip": "one-way",
+      "adults": 1,
+      "cabin": "economy",
+      "currency": "EUR",
+      "language": "en",
+      "departure_timezone": "Asia/Shanghai",
+      "date_from": "2027-01-05",
+      "date_through": "2027-01-15",
+      "origins": {
+        "countries": ["CN", "HK"],
+        "include": ["XIY", "CGO", "TFU", "CTU", "CKG", "PEK", "PKX", "PVG", "SHA", "CAN", "SZX", "HKG", "WUH", "CSX", "KMG", "KWE", "TYN", "LHW", "URC", "NKG", "HGH", "TSN", "TAO", "XMN", "FOC", "DLC", "SHE", "HRB", "NNG", "HAK", "SYX"]
+      },
+      "destinations": {
+        "countries": ["DE"],
+        "include": ["FRA", "MUC", "BER", "DUS", "CGN", "HAM", "HAJ", "STR", "NUE", "LEJ", "DRS", "BRE", "FMO", "PAD", "DTM", "FKB", "HHN", "NRN", "FMM"]
+      },
+      "preferred_origins": ["XIY"],
+      "nearby_origins": ["CGO", "TFU", "CTU", "CKG", "TYN", "LHW", "WUH"],
+      "hub_origins": ["PEK", "PKX", "PVG", "SHA", "CAN", "SZX", "HKG", "KMG"],
+      "major_destinations": ["FRA", "MUC", "BER", "DUS", "HAM"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "prioritized",
+        "max_requests": 12,
+        "max_seconds": 300,
+        "max_concurrent": 1,
+        "min_interval_seconds": 8,
+        "timeout_seconds": 20,
+        "retry_limit": 1,
+        "backoff_seconds": 10,
+        "restriction_pause_seconds": 86400,
+        "rotation_every": 4,
+        "max_rechecks": 1,
+        "minimum_scheduled_interval_hours": 20,
+        "freshness_hours": 6,
+        "allow_overlap": false
+      },
+      "notifications": {
+        "channel": "local",
+        "summary_every_days": 1,
+        "verified_alerts": true,
+        "material_price_change": "15.00",
+        "near_budget_extra": "35.00",
+        "max_report_offers": 5
+      }
+    },
+    "china-germany-browser-pilot": {
+      "description": "Playwright pilot · Xi'an to Frankfurt or Munich · January 5–7, 2027",
+      "adults": 1,
+      "cabin": "economy",
+      "currency": "EUR",
+      "departure_timezone": "Asia/Shanghai",
+      "date_from": "2027-01-05",
+      "date_through": "2027-01-07",
+      "origins": {"include": ["XIY"]},
+      "destinations": {"include": ["FRA", "MUC"]},
+      "preferred_origins": ["XIY"],
+      "major_destinations": ["FRA", "MUC"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 1,
+        "max_seconds": 55,
+        "max_concurrent": 1,
+        "min_interval_seconds": 20,
+        "timeout_seconds": 35,
+        "retry_limit": 0,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    },
+    "china-germany-browser-smoke": {
+      "description": "Browser test · Xi'an to Frankfurt · January 5, 2027",
+      "currency": "EUR",
+      "date_from": "2027-01-05",
+      "date_through": "2027-01-05",
+      "origins": {"include": ["XIY"]},
+      "destinations": {"include": ["FRA"]},
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 1,
+        "max_seconds": 55,
+        "min_interval_seconds": 20,
+        "timeout_seconds": 30,
+        "retry_limit": 0,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    },
+    "xiy-fra-january-window": {
+      "description": "Xi'an to Frankfurt · January 5–15, 2027",
+      "currency": "EUR",
+      "date_from": "2027-01-05",
+      "date_through": "2027-01-15",
+      "origins": {"include": ["XIY"]},
+      "destinations": {"include": ["FRA"]},
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 11,
+        "max_seconds": 450,
+        "max_concurrent": 1,
+        "min_interval_seconds": 20,
+        "timeout_seconds": 30,
+        "retry_limit": 0,
+        "max_consecutive_failures": 2,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    }
+  }
+}

@@ -1,0 +1,195 @@
+import csv
+import re
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+CURRENCY_DIGITS = dict.fromkeys(("EUR", "USD", "GBP", "CNY", "HKD", "CAD", "AUD", "SGD", "CHF"), 2)
+CURRENCY_DIGITS["JPY"] = 0
+Code = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+MoneyAmount = Annotated[Decimal, Field(ge=0, le=1_000_000_000)]
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+
+class Airport(Settings):
+    iata_code: Code
+    ident: str
+    name: str
+    municipality: str
+    iso_country: str
+    type: str
+    scheduled_service: Literal["yes", "no"]
+
+
+class AirportSelection(Settings):
+    countries: list[Annotated[str, Field(pattern=r"^[A-Z]{2}$")]] = []
+    types: list[Literal["small_airport", "medium_airport", "large_airport"]] = [
+        "small_airport", "medium_airport", "large_airport",
+    ]
+    include: list[Code] = []
+    exclude: list[Code] = []
+
+    def resolve(self, airports: dict[str, Airport]) -> list[str]:
+        for code in set(self.include + self.exclude):
+            if code not in airports:
+                raise ValueError(f"{code}: unknown airport code in catalogue")
+        for country in self.countries:
+            if not any(a.iso_country == country for a in airports.values()):
+                raise ValueError(f"{country}: country not in catalogue")
+        chosen = set(self.include)
+        chosen.update(
+            code for code, airport in airports.items()
+            if airport.iso_country in self.countries
+            and airport.scheduled_service == "yes" and airport.type in self.types
+        )
+        return sorted(chosen.difference(self.exclude))
+
+
+class BaggageRequirement(Settings):
+    cabin_bags: int = Field(ge=0, le=3)
+    checked_bags: int = Field(ge=0, le=3)
+    checked_kg: int = Field(ge=0, le=50)
+
+    @model_validator(mode="after")
+    def validate_weight(self) -> "BaggageRequirement":
+        if self.checked_kg and not self.checked_bags:
+            raise ValueError("checked_kg requires a checked bag")
+        return self
+
+
+class SearchSettings(Settings):
+    mode: Literal["prioritized", "comprehensive"] = "prioritized"
+    max_requests: int = Field(12, ge=1, le=200)
+    max_seconds: int = Field(300, ge=1, le=3600)
+    max_concurrent: int = Field(1, ge=1, le=4)
+    min_interval_seconds: float = Field(8, ge=2, le=600)
+    timeout_seconds: float = Field(20, ge=1, le=120)
+    retry_limit: int = Field(1, ge=0, le=3)
+    max_consecutive_failures: int = Field(0, ge=0, le=20)
+    backoff_seconds: float = Field(10, ge=2, le=600)
+    restriction_pause_seconds: int = Field(86400, ge=3600, le=604800)
+    rotation_every: int = Field(4, ge=2, le=20)
+    max_rechecks: int = Field(1, ge=0, le=20)
+    minimum_scheduled_interval_hours: int = Field(20, ge=0, le=744)
+    freshness_hours: int = Field(6, ge=1, le=24)
+    allow_overlap: bool = False
+
+
+class Notifications(Settings):
+    channel: Literal["local", "email"] = "local"
+    email_from: str | None = None
+    email_to: str | None = None
+    summary_every_days: int = Field(1, ge=0, le=365)
+    verified_alerts: bool = True
+    material_price_change: MoneyAmount = Decimal("15.00")
+    near_budget_extra: MoneyAmount = Decimal("35.00")
+    max_report_offers: int = Field(5, ge=1, le=12)
+
+    @model_validator(mode="after")
+    def validate_email(self) -> "Notifications":
+        if self.channel == "email" and any(
+            not address or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address)
+            for address in (self.email_from, self.email_to)
+        ):
+            raise ValueError("email channel requires email_from and email_to")
+        return self
+
+
+class Profile(Settings):
+    description: str
+    trip: Literal["one-way"] = "one-way"
+    adults: int = Field(1, ge=1, le=9)
+    cabin: Literal["economy", "premium-economy", "business", "first"] = "economy"
+    currency: Code
+    language: str = Field("en", pattern=r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$")
+    departure_timezone: str = "Asia/Shanghai"
+    date_from: date
+    date_through: date
+    origins: AirportSelection
+    destinations: AirportSelection
+    preferred_origins: list[Code] = []
+    nearby_origins: list[Code] = []
+    hub_origins: list[Code] = []
+    major_destinations: list[Code] = []
+    positioning_costs: dict[Code, MoneyAmount] = {}
+    budget: MoneyAmount
+    max_duration_minutes: int = Field(ge=1, le=10080)
+    baggage: BaggageRequirement
+    search: SearchSettings = Field(default_factory=SearchSettings)
+    notifications: Notifications = Field(default_factory=Notifications)
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> "Profile":
+        if not 0 <= (self.date_through - self.date_from).days <= 365:
+            raise ValueError("require chronological departure window of at most 366 days")
+        try:
+            ZoneInfo(self.departure_timezone)
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"unknown IANA time zone {self.departure_timezone}") from error
+        digits = CURRENCY_DIGITS.get(self.currency)
+        if digits is None:
+            raise ValueError(f"unsupported currency: {self.currency}")
+        values = (
+            self.budget, self.notifications.material_price_change,
+            self.notifications.near_budget_extra, *self.positioning_costs.values(),
+        )
+        if any(amount.scaleb(digits) % 1 for amount in values):
+            raise ValueError(f"too many fractional digits for {self.currency}")
+        return self
+
+
+class Schedule(Settings):
+    cron: str = Field(pattern=r"^\S+( \S+){4}$")
+    timezone: str
+
+    @model_validator(mode="after")
+    def validate_timezone(self) -> "Schedule":
+        try:
+            ZoneInfo(self.timezone)
+        except (KeyError, ValueError) as error:
+            raise ValueError(f"unknown IANA time zone {self.timezone}") from error
+        return self
+
+
+class Retention(Settings):
+    raw_days: int = Field(14, ge=0, le=365)
+    history_days: int = Field(365, ge=1, le=3650)
+
+
+class Configuration(Settings):
+    default_profile: str
+    default_schedule: Schedule
+    retention: Retention = Field(default_factory=Retention)
+    profiles: dict[str, Profile]
+
+
+def load_config(directory: Path) -> tuple[Configuration, dict[str, Airport]]:
+    config = Configuration.model_validate_json((directory / "profiles.json").read_text())
+    with (directory / "airports.csv").open(newline="", encoding="utf-8") as file:
+        airports: dict[str, Airport] = {}
+        for row in csv.DictReader(file):
+            airport = Airport.model_validate(row)
+            if airport.iata_code in airports:
+                raise ValueError(f"duplicate catalogue code {airport.iata_code}")
+            airports[airport.iata_code] = airport
+    if config.default_profile not in config.profiles:
+        raise ValueError("default_profile is not configured")
+    for name, profile in config.profiles.items():
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name) or name == "default":
+            raise ValueError(f"invalid profile name: {name}")
+        origins, destinations = profile.origins.resolve(airports), profile.destinations.resolve(airports)
+        if not origins or not destinations or set(origins).intersection(destinations):
+            raise ValueError(f"{name}: require nonempty, disjoint departure and arrival selections")
+        priorities = set(profile.preferred_origins + profile.nearby_origins + profile.hub_origins)
+        if not priorities.union(profile.positioning_costs) <= set(origins):
+            raise ValueError(f"{name}: prioritized/positioning airport outside departure selection")
+        if not set(profile.major_destinations) <= set(destinations):
+            raise ValueError(f"{name}: major airport outside arrival selection")
+    return config, airports
