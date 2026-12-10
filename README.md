@@ -56,6 +56,15 @@ docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.ya
 
 Run the n8n manual trigger once. Unlike the interactive `--visible` probe, the `--headed` bridge exits the search if a consent prompt or access challenge appears. After testing, stop the temporary bridge and start Compose with the usual browser override, without the two temporary environment values.
 
+To run a larger batch with reusable tabs, start the bridge with `--headed --tabs 2 --port 8766`. Point Compose at that port as above, without the `FLYAWAY_DEFAULT_PROFILE` override, and invoke the selected profiles explicitly:
+
+```sh
+docker compose exec -T flyaway python -m flyaway.cli search --profile january-core --wait
+docker compose exec -T flyaway python -m flyaway.cli search --profile january-expansion --wait
+```
+
+These profiles cover all dates January 7–15, 2027 for their respective departure airports, with FRA, MUC, DUS and BER as destinations. They plan 108 and 144 combinations, respectively, and space starts by at least two seconds even when a lookup overlaps. The bridge keeps an independent navigation guard per tab and refuses new browser requests after an access restriction. Review the first report before starting the second if there are deferred searches or access errors.
+
 ### Use the service
 
 ```sh

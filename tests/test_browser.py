@@ -1,7 +1,8 @@
+import asyncio
 import importlib.util
 import unittest
 from datetime import date
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
@@ -80,3 +81,45 @@ class BrowserBridgeTests(unittest.TestCase):
                 self.assertEqual(BROWSER_RESULT.validate_json(response.content), source)
                 self.assertEqual(search.await_args.args[0], QUERY)
                 self.assertEqual(search.await_args.kwargs, {"headed": True})
+
+
+@unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright dependencies are not installed")
+class BrowserPoolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_lookups_use_distinct_tabs(self):
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import BrowserPool
+
+        windows = [BrowserWindow(Mock(), interactive=False) for _ in range(2)]
+        pool = BrowserPool(windows)
+        both_started = asyncio.Event()
+        active = []
+
+        async def lookup(window, query, deadline):
+            active.append(window)
+            if len(active) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1)
+            return SearchResponse([], Outcome.EMPTY)
+
+        request = BrowserRequest(query=QUERY, timeout=5)
+        with patch("flyaway.browser_bridge.search_in_window", side_effect=lookup):
+            results = await asyncio.gather(pool.lookup(request), pool.lookup(request))
+        self.assertCountEqual(active, windows)
+        self.assertEqual([result.outcome for result in results], [Outcome.EMPTY, Outcome.EMPTY])
+        self.assertEqual(pool.peak, 2)
+
+    async def test_blocked_tab_prevents_later_browser_requests(self):
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import BrowserPool
+
+        pool = BrowserPool([BrowserWindow(Mock(), interactive=False)])
+        request = BrowserRequest(query=QUERY, timeout=5)
+        restricted = SearchResponse([], Outcome.BLOCKED, raw=b"fixture", error="HTTP 429", retry_after=60)
+        with patch("flyaway.browser_bridge.search_in_window", new_callable=AsyncMock, return_value=restricted) as lookup:
+            self.assertEqual(await pool.lookup(request), restricted)
+            skipped = await pool.lookup(request)
+        lookup.assert_awaited_once()
+        self.assertEqual(skipped.outcome, Outcome.BLOCKED)
+        self.assertIs(skipped.request_sent, False)
+        self.assertIsNone(skipped.raw)
+        self.assertEqual(skipped.retry_after, 60)

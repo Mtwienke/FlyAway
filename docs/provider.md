@@ -59,7 +59,7 @@ Run `.venv/bin/python -m flyaway.browser_benchmark XIY FRA 2027-01-14 2027-01-15
 | Chrome shutdown | 0.08 s | Once per window |
 | Total per lookup | 2.31–2.58 s | 0.72–1.30 s, excluding the shared startup/shutdown |
 
-All four live lookups succeeded. The two-tab test used only simulated local responses: 1.24 seconds sequentially and 0.63 seconds in parallel. No Google lookups were run in parallel, so this measures browser capability rather than upstream tolerance. With FlyAway's production 20-second start spacing, the request rate is about 180 per hour regardless of window reuse at these response times.
+All four live lookups succeeded. The two-tab test used only simulated local responses: 1.24 seconds sequentially and 0.63 seconds in parallel. No Google lookups were run in parallel in that experiment, so it measured browser capability rather than upstream tolerance. With 20-second start spacing, the request rate is about 180 per hour regardless of window reuse at these response times.
 
 ### Sequential spacing pilot
 
@@ -77,3 +77,9 @@ On December 10, 2026, the same XIY → FRA queries for January 5, 10, 13, 14 and
 Itinerary counts, counts of usable EUR fares and the lowest prices (€730, €607, €607, €443 and €443 by departure date) agreed across all six stages. Chrome reported a positive network transfer size for all 30 main documents; this doesn't reveal whether Google served an internally cached result. Five consecutive queries at each speed on one route do not establish sustainable throughput for a broad search. No existing workflow settings were changed.
 
 Reproduce the limited test with `.venv/bin/python -m flyaway.browser_benchmark XIY FRA 2027-01-05 2027-01-10 2027-01-13 2027-01-14 2027-01-15 --rate-test`.
+
+### Parallel Chrome tabs
+
+The bridge's `--headed --tabs 2` option reuses a single Chrome window and allocates an independent guarded tab to each active lookup. The FlyAway service still enforces the profile's per-job request budget and minimum start interval. The bridge reports `peak_in_flight` on its authenticated health endpoint. Its existing default remains one fresh browser window per lookup.
+
+The live preflight (`71f2dbaad5b047d9988dd868a7765bca`) queried XIY → FRA on January 10–15, returned usable EUR quotes for all six dates, measured two simultaneous lookups, and took 6.18 seconds. The short preflight used 0.5-second start spacing; the larger January core and expansion profiles use two seconds.

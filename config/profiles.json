@@ -123,6 +123,57 @@
         "max_rechecks": 0
       },
       "notifications": {"channel": "local"}
+    },
+    "january-core": {
+      "description": "January core · Xi'an, Zhengzhou and Chengdu Tianfu → four German gateways",
+      "currency": "EUR",
+      "date_from": "2027-01-07",
+      "date_through": "2027-01-15",
+      "origins": {"include": ["XIY", "CGO", "TFU"]},
+      "destinations": {"include": ["FRA", "MUC", "DUS", "BER"]},
+      "preferred_origins": ["XIY"],
+      "nearby_origins": ["CGO", "TFU"],
+      "major_destinations": ["FRA", "MUC", "DUS", "BER"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 108,
+        "max_seconds": 1080,
+        "max_concurrent": 2,
+        "min_interval_seconds": 2,
+        "timeout_seconds": 25,
+        "retry_limit": 0,
+        "max_consecutive_failures": 4,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    },
+    "january-expansion": {
+      "description": "January expansion · Beijing Capital, Shanghai Pudong, Guangzhou and Hong Kong → four German gateways",
+      "currency": "EUR",
+      "date_from": "2027-01-07",
+      "date_through": "2027-01-15",
+      "origins": {"include": ["PEK", "PVG", "CAN", "HKG"]},
+      "destinations": {"include": ["FRA", "MUC", "DUS", "BER"]},
+      "hub_origins": ["PEK", "PVG", "CAN", "HKG"],
+      "major_destinations": ["FRA", "MUC", "DUS", "BER"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 144,
+        "max_seconds": 1440,
+        "max_concurrent": 2,
+        "min_interval_seconds": 2,
+        "timeout_seconds": 25,
+        "retry_limit": 0,
+        "max_consecutive_failures": 4,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
     }
   }
 }
