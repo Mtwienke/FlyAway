@@ -8,6 +8,7 @@ services:
       FLYAWAY_CONFIG: /config
       FLYAWAY_DB: /data/flyaway.sqlite
       FLYAWAY_LOG_LEVEL: ${FLYAWAY_LOG_LEVEL:-INFO}
+      SQLITE_TMPDIR: /tmp
     volumes:
       - ./config:/config:ro
       - data:/data
@@ -15,6 +16,8 @@ services:
       - n8n_internal
       - egress
     read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     healthcheck:
