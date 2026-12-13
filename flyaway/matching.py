@@ -68,6 +68,7 @@ def record_source(db, observation, provider, query, offer, retrieved, *, histori
         mode = "unknown"
     fare = fare_key(offer, source, query)
     quote = quote_key(offer, fare) if fare else None
+    observed_at = offer.observed_at.astimezone(UTC).isoformat() if offer.observed_at else None
     event, repeated = "new", None
     if offer.expires_at and offer.expires_at <= retrieved:
         event = "expired"
@@ -78,7 +79,8 @@ def record_source(db, observation, provider, query, offer, retrieved, *, histori
             previous = db.execute(
                 "SELECT observation FROM observation_sources WHERE quote_key=? AND mode='cached' "
                 "AND event IN ('new','changed') AND (expires_at IS NULL OR expires_at>?) "
-                "ORDER BY observation DESC LIMIT 1", (quote, retrieved.isoformat()),
+                "AND (observed_at IS NULL OR ? IS NULL OR observed_at=?) ORDER BY observation DESC LIMIT 1",
+                (quote, retrieved.isoformat(), observed_at, observed_at),
             ).fetchone()
             if previous:
                 event, repeated = "repeat", previous[0]
@@ -91,6 +93,6 @@ def record_source(db, observation, provider, query, offer, retrieved, *, histori
     db.execute(
         "INSERT INTO observation_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (observation, source, mode, query.market, physical_key(offer), fare, quote, event, repeated,
-         offer.observed_at.astimezone(UTC).isoformat() if offer.observed_at else None,
+         observed_at,
          offer.expires_at.astimezone(UTC).isoformat() if offer.expires_at else None),
     )

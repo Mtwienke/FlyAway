@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 from contextlib import closing
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,7 +11,7 @@ from flyaway.config import load_config
 from flyaway.matching import fare_key, physical_key, similarity
 from flyaway.migrate import initialize
 from flyaway.report import pareto
-from flyaway.search import assess, plan
+from flyaway.search import assess, matches, plan
 from flyaway.store import Store
 from test_flyaway import CONFIG, make_query, sample
 
@@ -75,6 +75,21 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(physical_key(a), physical_key(b))
         self.assertNotEqual(fare_key(a, "a", self.q), fare_key(b, "a", self.q))
         self.assertEqual(similarity(a, a.model_copy(update={"segments": []})), "uncertain")
+
+    def test_overnight_local_dates_offsets_and_operating_carrier_recheck(self):
+        a = sample(self.q, bags=True)
+        s = a.segments[0]
+        a.departure = s.departure = datetime.fromisoformat(f"{self.q.day}T23:40:00+08:00")
+        a.arrival = s.arrival = datetime.fromisoformat(f"{self.q.day + timedelta(days=1)}T05:30:00+01:00")
+        b = a.model_copy(deep=True)
+        b.segments[0].departure = s.departure.astimezone(UTC)
+        b.segments[0].arrival = s.arrival.astimezone(UTC)
+        self.assertEqual(similarity(a, b), "same_itinerary")
+        self.assertEqual(s.arrival - s.departure, timedelta(hours=12, minutes=50))
+        other = a.model_copy(deep=True)
+        other.segments[0].operating_airline = "YY"
+        other.segments[0].operating_number = "51"
+        self.assertFalse(matches(a, other, "mock"))
 
     def test_preferences_and_frontier(self):
         self.profile.preferences.max_stops = 0

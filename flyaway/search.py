@@ -8,6 +8,7 @@ from operator import itemgetter
 from typing import Iterable, Iterator
 
 from .config import Profile
+from .matching import physical_key
 from .models import FieldState, Offer, Outcome, Query, Verification, parse_money
 
 
@@ -240,6 +241,7 @@ def matches(initial: Offer, followup: Offer, provider: str) -> bool:
     identity = initial.identity(provider)
     return bool(
         identity and identity == followup.identity(provider)
+        and physical_key(initial) is not None and physical_key(initial) == physical_key(followup)
         and not initial.indicative and not followup.indicative
         and initial.departure == followup.departure and initial.arrival == followup.arrival
         and initial.base_price is not None and initial.base_price == followup.base_price
@@ -250,4 +252,5 @@ def matches(initial: Offer, followup: Offer, provider: str) -> bool:
         and initial.self_transfer == followup.self_transfer and initial.airport_change == followup.airport_change
         and initial.fees == followup.fees and initial.taxes == followup.taxes
         and initial.onward == followup.onward
+        and initial.metadata.get("fare_conditions") == followup.metadata.get("fare_conditions")
     )
