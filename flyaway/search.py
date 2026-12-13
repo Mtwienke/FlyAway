@@ -141,7 +141,7 @@ def assess(
     failed, unknown = [], []
     budget = parse_money(profile.budget, profile.currency).minor
     near_budget = budget + parse_money(profile.notifications.near_budget_extra, profile.currency).minor
-    base = offer.base_price if offer.base_price and offer.base_price.currency == profile.currency else None
+    base = offer.comparable_price(profile.currency)
     total = offer.total_price if offer.total_price and offer.total_price.currency == profile.currency else None
     if base is None:
         unknown.append("displayed price in configured currency")

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -78,15 +79,15 @@ class Reservations(unittest.TestCase):
         job = self.start()
         api = Aviasales("placeholder")
         for market, price, expiry in [("us", 310, None), ("ru", 310, None), ("ru", 290, None),
-                                      ("us", 270, "2001-01-01T01:00:00Z")]:
+                                      ("us", 270, "2001-01-01T01:00:00Z"), ("us", 310, None)]:
             q = self.q.model_copy(update={"market": market})
             r = api.parse(payload(row(departure_at=f"{q.day}T12:00:00+08:00", price=price, expires_at=expiry)), q)
             self.finish(job, q, self.store.begin_attempt(job, q, "discovery"), r)
         with self.store.connect() as db:
             events = list(db.execute("SELECT event,market,repeated_of FROM observation_sources ORDER BY observation"))
-            self.assertEqual([r[0] for r in events], ["new", "repeat", "changed", "expired"])
+            self.assertEqual([r[0] for r in events], ["new", "repeat", "changed", "expired", "repeat"])
             self.assertEqual(tuple(events[1]), ("repeat", "ru", 1))
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0], 4)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0], 5)
 
     def test_pages_each_reserve_and_empty_page_stops(self):
         api = Aviasales("placeholder", {"pages": 3, "limit": 1}, transport=httpx.MockTransport(
@@ -123,3 +124,38 @@ class Reservations(unittest.TestCase):
             self.assertEqual(status["mock"]["health"], "paused")
             self.assertEqual(status["aviasales"]["health"], "ok")
             self.assertEqual(status["aviasales"]["usage"]["day"]["requests"], 1)
+
+    def test_example_config_missing_key_and_shadow_evidence_api(self):
+        (self.root / "airports.csv").write_bytes((CONFIG / "airports.csv").read_bytes())
+        example = json.loads((CONFIG.parent / "docs/profiles.example.json").read_text())
+        p = example["profiles"]["cached-example"]
+        p["date_from"] = p["date_through"] = str(self.q.day)
+        (self.root / "profiles.json").write_text(json.dumps(example))
+        with patch.dict("os.environ", TRAVELPAYOUTS_API_TOKEN=""):
+            with TestClient(create_app(self.root, self.store.path)) as client:
+                self.assertEqual(client.get("/health").status_code, 200)
+                self.assertEqual(client.post("/jobs", json={}).status_code, 409)
+        cfg = load_config(self.root)[0].providers["aviasales"]
+        registry = Registry()
+        def respond(req):
+            return httpx.Response(200, content=payload(row(
+                origin=req.url.params["origin"], destination=req.url.params["destination"],
+                departure_at=f"{self.q.day}T12:00:00+08:00")))
+        entry = Aviasales("placeholder", cfg.options, transport=httpx.MockTransport(respond)).registration(cfg)
+        registry.register(entry)
+        with TestClient(create_app(self.root, self.store.path, registry=registry)) as client:
+            response = client.post("/jobs", json={"max_requests": 1, "source": "schedule"})
+            path = "/jobs/" + response.json()["id"]
+            for _ in range(100):
+                result = client.get(path + "/result").json()
+                if not result.get("provisional"):
+                    break
+                time.sleep(0.01)
+            self.assertEqual(result["coverage"]["cached_events"], {"new": 1})
+            self.assertEqual(result["alternatives"][0]["verification"], "INDICATIVE")
+            self.assertEqual(result["coverage"]["planned"], 16)
+            self.assertEqual(client.get(path + "/queries").json()["total"], 16)
+            self.assertEqual(client.get(path + "/decisions").json()[0]["observed_min_minor"], 31010)
+            shadow = client.get(path + "/decisions?shadow=true").json()
+            self.assertEqual(sum(r["observed_in_run"] for r in shadow), 1)
+            self.assertTrue(client.get("/schedule").json()["trigger"]["catch_up"])

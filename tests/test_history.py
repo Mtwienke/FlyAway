@@ -58,6 +58,10 @@ class HistoryTests(unittest.TestCase):
                 if name != "queries":  # rotation cache can expire
                     self.assertEqual(old, after["tables"][name])
         self.assertEqual(store.progress("p", provider)[self.q].last_success, when)
+        store.enrich("i", "test-catalogue", {"terminal": "2"})
+        with readonly(path) as db:
+            self.assertEqual(db.execute("SELECT source FROM enrichments").fetchone()[0], "test-catalogue")
+            self.assertEqual(db.execute("SELECT provider FROM observation_sources").fetchone()[0], provider)
 
     def test_codeshare_and_uncertain_match_preserve_fare_conditions(self):
         a = sample(self.q)

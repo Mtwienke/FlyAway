@@ -1,5 +1,6 @@
 """Rehearse upgrades on a private copy before writing to an existing database."""
 
+import argparse
 import json
 import os
 import sqlite3
@@ -97,3 +98,16 @@ def initialize(path: Path):
         backup(db, trial)
         upgrade(trial, before)
     upgrade(path, before)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Rehearse on a new file, leaving the source database read-only")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("--copy-to", type=Path, required=True)
+    args = parser.parse_args()
+    with readonly(args.database) as source:
+        original = inventory(source)
+        backup(source, args.copy_to)
+    upgrade(args.copy_to, original)
+    with readonly(args.copy_to) as trial:
+        print(json.dumps(inventory(trial), indent=2))

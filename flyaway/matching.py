@@ -18,8 +18,8 @@ def physical_key(offer: Offer) -> str | None:
                 carrier, number = s.airline, s.flight_number
             if not (carrier and number and s.departure and s.arrival):
                 return None
-            segments.append([s.origin, s.destination, carrier, number,
-                             s.departure.isoformat(), s.arrival.isoformat()])
+            times = [(t.astimezone(UTC) if t.tzinfo else t).isoformat() for t in (s.departure, s.arrival)]
+            segments.append([s.origin, s.destination, carrier, number, *times])
         trips.append(segments)
     return digest(trips)
 
@@ -72,14 +72,22 @@ def record_source(db, observation, provider, query, offer, retrieved, *, histori
     if offer.expires_at and offer.expires_at <= retrieved:
         event = "expired"
     elif fare:
+        if mode == "cached":
+            # Market A and B may alternate different prices for one product.
+            # Comparing only to the last response would manufacture a change on every poll.
+            previous = db.execute(
+                "SELECT observation FROM observation_sources WHERE quote_key=? AND mode='cached' "
+                "AND event IN ('new','changed') AND (expires_at IS NULL OR expires_at>?) "
+                "ORDER BY observation DESC LIMIT 1", (quote, retrieved.isoformat()),
+            ).fetchone()
+            if previous:
+                event, repeated = "repeat", previous[0]
         last = db.execute(
             "SELECT observation,quote_key FROM observation_sources WHERE fare_key=? "
             "AND event NOT IN ('expired','repeat') ORDER BY observation DESC LIMIT 1", (fare,),
         ).fetchone()
-        if last and last[1] != quote:
+        if last and last[1] != quote and not repeated:
             event = "changed"
-        elif last and mode == "cached":
-            event, repeated = "repeat", last[0]
     db.execute(
         "INSERT INTO observation_sources VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (observation, source, mode, query.market, physical_key(offer), fare, quote, event, repeated,

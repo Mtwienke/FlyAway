@@ -197,18 +197,20 @@ def create_app(
             if daily_since and store.pause(name):
                 skipped[name] = "provider_paused"
                 continue
-            job_id, created, reuse_reason = store.start_job(
-                profile_id, name, {**snapshot, "variants": variants}, source, daily_since=daily_since,
-            )
-            submitted.append({"id": job_id, "created": created, "reuse_reason": reuse_reason})
+            scope = {**snapshot, "variants": variants, "capabilities": sorted(entry.capabilities),
+                     "provider_version": entry.adapter.get_provider_capabilities().get("version"),
+                     "limits": entry.limits.model_dump(mode="json")}
+            job_id, created, reuse_reason = store.start_job(profile_id, name, scope, source, daily_since=daily_since)
+            submitted.append({"id": job_id, "created": created, "reuse_reason": reuse_reason, "provider": name})
         if not submitted:
             if daily_since:
                 return {"id": None, "created": False, "reuse_reason": next(iter(skipped.values()))}
             raise HTTPException(409, skipped)
         app.state.wake.set()
+        primary = {k: v for k, v in submitted[0].items() if k != "provider"}
         if len(submitted) == 1 and not skipped:
-            return submitted[0]
-        return {**submitted[0], "jobs": submitted, "skipped": skipped}
+            return primary
+        return {**primary, "jobs": submitted, "skipped": skipped}
 
     @app.post("/jobs", status_code=202)
     async def start_job(request: JobRequest):
@@ -384,6 +386,13 @@ def create_app(
                 "o.verification_status,s.fare_key,s.event,s.provider,s.market,s.mode,s.expires_at "
                 "FROM observation_sources s JOIN observations o ON s.observation=o.id WHERE s.physical_key=? "
                 "ORDER BY o.retrieved_at DESC LIMIT 100 OFFSET ?", (physical_key, offset),
+            )]
+
+    @app.get("/itineraries/{itinerary}/enrichments")
+    def enrichments(itinerary: str):
+        with store.connect() as conn:
+            return [{**dict(row), "data": json.loads(row["data"])} for row in conn.execute(
+                "SELECT * FROM enrichments WHERE itinerary=? ORDER BY id DESC LIMIT 100", (itinerary,)
             )]
 
     @app.get("/attempts/{attempt}/raw")

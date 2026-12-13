@@ -4,7 +4,7 @@ import logging
 import random
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -99,6 +99,8 @@ class Execution:
         except Exception as exc:
             response = SearchResponse([], Outcome.FAILED, error=f"Provider failure ({type(exc).__name__})",
                                       request_sent=None, retryable=isinstance(exc, (TimeoutError, OSError)))
+        if Capability.CACHED in self.entry.capabilities and Capability.LIVE not in self.entry.capabilities:
+            response = replace(response, offers=[o.model_copy(update={"indicative": True}) for o in response.offers])
         pause = response.retry_after or None
         if response.outcome == Outcome.BLOCKED:
             pause = max(self.settings.restriction_pause_seconds if self.entry.legacy else self.limits.cooldown_seconds,
@@ -194,17 +196,17 @@ class Execution:
             return "blocked", f"{self.cooldown['reason']}; provider paused until {self.cooldown['until_at']}"
         if stopped_for_failures:
             return "partial", f"Stopped after {failure_limit} consecutive failed searches"
-        if self.deferred:
-            return "partial", self.deferred
         if counts["successful"] == counts["planned"]:
             return "completed", "Every planned combination was queried successfully"
+        if self.deferred:
+            return "partial", self.deferred
         if counts["deferred"]:
             if self.request_slots >= self.settings.max_requests:
                 reason = "Request budget reached"
             elif max(time.monotonic(), self.next_request_at) >= self.deadline:
                 reason = "Execution time budget reached"
             else:
-                reason = "Departure dates expired while queued or running"
+                reason = "Remaining combinations postponed by refresh, priority or eligibility rules"
         else:
             reason = "One or more combinations did not return valid results"
         return "partial", reason

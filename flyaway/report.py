@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Profile
 from .models import Money, Offer, Query, Verification, digest, parse_money
+from .providers import Capability
 from .search import assess, departure_days, windows
 from .store import Store, utcnow
 
@@ -96,7 +97,7 @@ def offer_rows(store: Store, job: sqlite3.Row, profile: Profile) -> tuple[list[d
         recent = datetime.fromisoformat(row["retrieved_at"]) >= cutoff and (
             offer.expires_at is None or as_of < offer.expires_at)
         assessment = assess(offer, profile, recheck=row["outcome"], recent=recent, result_state=row["state"])
-        base = offer.base_price if offer.base_price and offer.base_price.currency == profile.currency else None
+        base = offer.comparable_price(profile.currency)
         total = offer.total_price if offer.total_price and offer.total_price.currency == profile.currency else None
         position = parse_money(profile.positioning_costs.get(offer.origin), profile.currency)
         item = {
@@ -112,7 +113,8 @@ def offer_rows(store: Store, job: sqlite3.Row, profile: Profile) -> tuple[list[d
             "base_below_budget": assessment.base_below_budget, "base_minor": base.minor if base else None,
             "total_minor": total.minor if total else None, "positioning_minor": position.minor if position else None,
             "base_change_minor": base.minor - row["previous_price"] if (
-                base is not None and row["previous_price"] is not None and recent and not offer.indicative
+                base is offer.base_price and base is not None and row["previous_price"] is not None
+                and recent and not offer.indicative
                 and row["state"] == "results"
             ) else None,
         }
@@ -176,6 +178,8 @@ def _describe(item: dict, currency: str) -> str:
     fare = offer.base_price.text() if offer.base_price else "price/currency unconfirmed"
     if offer.total_price:
         fare += f" displayed / {offer.total_price.text()} total"
+    if offer.normalized_price and offer.normalized_price.currency == currency:
+        fare += f" · normalized {offer.normalized_price.text()}"
     duration = f"{offer.duration_minutes // 60}h {offer.duration_minutes % 60:02}m" if offer.duration_minutes else "duration unknown"
     numbers = ", ".join(f"{seg.airline}{seg.flight_number}" for seg in offer.segments if seg.airline and seg.flight_number)
     lines = [
@@ -223,13 +227,20 @@ def results(store: Store, job: sqlite3.Row) -> dict:
         warnings = [row[0] for row in conn.execute(
             "SELECT DISTINCT json_extract(reason,'$.coverage_warning') AS warning FROM decisions "
             "WHERE job=? AND warning IS NOT NULL", (job["id"],))]
+        events = dict(conn.execute(
+            "SELECT s.event,count(*) FROM observation_sources s JOIN observations o ON s.observation=o.id "
+            "JOIN attempts a ON a.id=o.attempt WHERE a.job=? AND s.mode='cached' GROUP BY s.event", (job["id"],)))
+    snapshot = json.loads(job["snapshot"])
+    cached = Capability.CACHED in snapshot.get("capabilities", [])
+    counts["cached_events"] = events
+    counts["missing_cache_coverage"] = counts["empty"] if cached else 0
     progress = "n/a" if counts["coverage_percent"] is None else f"{counts['coverage_percent']:.4f}%"
     scope = f"{counts['departure_airports']} departures × {counts['arrival_airports']} arrivals × {counts['departure_dates']} dates."
-    if job_targets(job) is not None:
+    if job_targets(job) is not None or cached or profile.return_from:
         scope = (f"Selected combinations across {counts['departure_airports']} departure airports, "
                  f"{counts['arrival_airports']} arrival airports and {counts['departure_dates']} dates.")
     lines = [
-        f"FlyAway · {profile.description}", f"Execution {job['id']} · {job['state']} · {job['reason']}",
+        f"FlyAway · {profile.description} · {job['provider']}", f"Execution {job['id']} · {job['state']} · {job['reason']}",
         f"As of {job['finished_at']} · {counts['duration_seconds']} seconds",
         f"Coverage: {counts['successful']}/{counts['planned']} eligible airport/date combinations ({progress}); "
         f"{scope}",
@@ -243,6 +254,9 @@ def results(store: Store, job: sqlite3.Row) -> dict:
         _describe(verified[0], profile.currency) if verified else
         "No verified matching offers were found within the successfully searched combinations.",
     ]
+    if cached:
+        lines.append("Cached indications only; prices may change. Empty results mean missing cache coverage. "
+                     "Coverage counts requests by market/window, not every date within each window.")
     if promising:
         lines.extend(["Promising offers — check the missing requirements:", *(
             _describe(item, profile.currency) for item in promising[:top]

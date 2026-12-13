@@ -97,13 +97,15 @@ def normalize(row, query, envelope_currency):
         identifier = None
     # No raw body or arbitrary upstream parameters. Keep only the reproducible search path.
     path = parsed.path if re.fullmatch(r"/search/[A-Za-z0-9_-]+", parsed.path) else None
+    gate = row.get("gate")
+    seller = gate if isinstance(gate, str) and re.fullmatch(r"[\w .-]{1,100}", gate) else None
     return Offer(
         provider_offer_id=identifier, origin=origin, destination=destination, departure_day=depart.date(),
         departure=depart, duration_minutes=duration, stops=stops, segments=segments, onward=onward,
         airlines=[carrier] if carrier else [], base_price=price, quoted_currency=currency,
         quoted_amount=str(row["price"]), price_kind="cached_search_fare", indicative=True,
         observed_at=timestamp(row.get("found_at")), expires_at=timestamp(row.get("expires_at")),
-        search_url="https://www.aviasales.com" + path if path else None,
+        search_url="https://www.aviasales.com" + path if path else None, booking_provider=seller,
         metadata={"flight_number": str(flight) if flight is not None else None,
                   "duration_to": outbound, "market": query.market, "method": query.method},
     )

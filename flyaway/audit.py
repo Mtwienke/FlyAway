@@ -53,6 +53,7 @@ def analyze(db):
     sent = Counter()
     daily = Counter()
     routes = defaultdict(list)
+    route_states = defaultdict(Counter)
     queries, days, fares, itineraries = set(), set(), set(), set()
     rows = duplicates = missing_money = priced = discounted = 0
     previous, seen_at, deltas, gaps = {}, {}, [], []
@@ -72,6 +73,7 @@ def analyze(db):
         key = (a["provider"], json.dumps(q, sort_keys=True))
         queries.add(key)
         routes[route]
+        route_states[route][a["state"]] += 1
         providers[a["provider"]] += 1
         attempts[f"{a['kind']}:{a['state']}"] += 1
         daily[a["started_at"][:10]] += 1
@@ -145,6 +147,7 @@ def analyze(db):
         "absolute_minimum_delta_minor": distribution([abs(d) for d in deltas]),
         "cheapest": sorted((amount, *k) for k, amount in best.items())[:10],
         "route_eur_minor": {k: distribution(v) for k, v in sorted(routes.items())},
+        "route_outcomes": dict(sorted(route_states.items())),
     }
 
 

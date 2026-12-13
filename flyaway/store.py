@@ -310,3 +310,11 @@ class Store:
         with self.connect() as conn:
             row = conn.execute("SELECT raw_gzip FROM attempts WHERE id=?", (attempt,)).fetchone()
             return gzip.decompress(row["raw_gzip"]) if row and row["raw_gzip"] is not None else None
+
+    def enrich(self, itinerary: str, source: str, facts: dict) -> int:
+        """Append supplemental evidence without editing either the fare or its attribution."""
+        with self.connect(write=True) as db:
+            return db.execute(
+                "INSERT INTO enrichments(itinerary,source,retrieved_at,data) VALUES (?,?,?,?)",
+                (itinerary, source, stamp(), json.dumps(facts, allow_nan=False)),
+            ).lastrowid

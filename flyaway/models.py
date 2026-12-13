@@ -141,6 +141,10 @@ class Offer(BaseModel):
     search_url: str | None = None
     indicative: bool = False
 
+    def comparable_price(self, currency: str) -> Money | None:
+        return next((amount for amount in (self.base_price, self.normalized_price)
+                     if amount and amount.currency == currency), None)
+
     def identity(self, provider: str) -> str | None:
         """Do not combine ambiguous rows across observations."""
         legs = [self.segments, *(leg.segments for leg in self.onward)]

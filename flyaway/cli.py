@@ -30,14 +30,15 @@ def main() -> None:
                 job = response.json()
                 print(json.dumps(job), flush=True)
                 if args.wait:
-                    while True:
-                        response = client.get(f"/jobs/{job['id']}/result")
-                        response.raise_for_status()
-                        data = response.json()
-                        if not data.get("provisional"):
-                            print(data["text"])
-                            break
-                        time.sleep(5)
+                    for submitted in job.get("jobs", [job]):
+                        while True:
+                            response = client.get(f"/jobs/{submitted['id']}/result")
+                            response.raise_for_status()
+                            data = response.json()
+                            if not data.get("provisional"):
+                                print(data["text"])
+                                break
+                            time.sleep(5)
             else:
                 path = f"/jobs/{args.job}/result" if args.command == "report" else args.path
                 response = client.get(path)

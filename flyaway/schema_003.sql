@@ -13,6 +13,7 @@ CREATE TABLE observation_sources (
     expires_at TEXT
 );
 CREATE INDEX fare_events ON observation_sources(fare_key, observation);
+CREATE INDEX cached_events ON observation_sources(quote_key, observation) WHERE mode='cached';
 CREATE INDEX physical_matches ON observation_sources(physical_key);
 CREATE TABLE enrichments (
     id INTEGER PRIMARY KEY,
