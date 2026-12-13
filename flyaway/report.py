@@ -219,6 +219,10 @@ def results(store: Store, job: sqlite3.Row) -> dict:
         base_below_budget=sum(item["base_below_budget"] for item in offers), promising_offers=len(promising),
     )
     top = profile.notifications.max_report_offers
+    with store.connect() as conn:
+        warnings = [row[0] for row in conn.execute(
+            "SELECT DISTINCT json_extract(reason,'$.coverage_warning') AS warning FROM decisions "
+            "WHERE job=? AND warning IS NOT NULL", (job["id"],))]
     progress = "n/a" if counts["coverage_percent"] is None else f"{counts['coverage_percent']:.4f}%"
     scope = f"{counts['departure_airports']} departures × {counts['arrival_airports']} arrivals × {counts['departure_dates']} dates."
     if job_targets(job) is not None:
@@ -252,7 +256,9 @@ def results(store: Store, job: sqlite3.Row) -> dict:
         lines.extend(["Observed price changes:", *(_describe(item, profile.currency) for item in changes[:top])])
     if errors:
         lines.append("Provider errors: " + "; ".join(f"{item['message']} × {item['count']}" for item in errors))
+    lines.extend(warnings)
     result = {
+        "scheduling_warnings": warnings,
         "provider": job["provider"], "pareto_observations": pareto(offers),
         "awaiting_verification": [o["observation_id"] for o in offers if o["promising"] and not o["expired"]],
         "id": job["id"], "profile": job["profile"], "status": job["state"], "reason": job["reason"],

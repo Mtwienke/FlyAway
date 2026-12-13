@@ -33,6 +33,7 @@ CREATE TABLE request_usage (
 );
 CREATE INDEX request_window ON request_usage(provider,started_at);
 CREATE INDEX request_repeat ON request_usage(provider,fingerprint,started_at);
+CREATE INDEX attempt_evidence ON attempts(query,started_at);
 CREATE TABLE decisions (
     job TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
     strategy TEXT NOT NULL,

@@ -9,10 +9,11 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .models import Offer, Outcome, Provider, Query, SearchResponse
+from .planning import compare_leads, schedule
 from .providers import Capability, Permission, Registration, Registry, existing
 from .requests import Deferred
 from .report import coverage, job_scope, job_targets, results
-from .search import assess, matches, order_queries, plan
+from .search import assess, matches
 from .store import Store, stamp, utcnow
 
 logger = logging.getLogger("flyaway")
@@ -50,10 +51,10 @@ class Execution:
             raise ValueError("Provider search scope changed while queued")
         self.has_dates = bool(targets) if targets is not None else today <= self.profile.date_through
         self.queries = []
+        self.leads = {}
         if self.has_dates and self.cooldown is None:
-            self.queries = targets if targets is not None else order_queries(
-                plan(self.profile, origins, destinations, today, variants), self.profile,
-                store.progress(job["profile"], job["provider"]), store.rotation_offset(job), self.settings.max_requests,
+            self.queries, self.leads, self.deferred = schedule(
+                store, job, self.entry, self.profile, origins, destinations, today, targets, variants,
             )
         self.lock = asyncio.Lock()
         self.next_request_at = 0.0
@@ -177,6 +178,8 @@ class Execution:
                     raise discovery
                 if discovery is None:
                     continue
+                if query in self.leads:
+                    compare_leads(self.store, self.leads[query], discovery)
                 if discovery.result.outcome in {Outcome.FAILED, Outcome.INVALID}:
                     failures += 1
                     if failure_limit and failures >= failure_limit:

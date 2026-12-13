@@ -153,6 +153,20 @@ def create_app(
             "destinations": profile.destinations.resolve(app.state.airports),
         }
 
+    @app.get("/schedule")
+    def upcoming():
+        with store.connect() as conn:
+            return {
+                "trigger": app.state.config.default_schedule,
+                "queue": [dict(row) for row in conn.execute(
+                    "SELECT id,profile,provider,created_at,state FROM jobs WHERE state IN ('queued','running') "
+                    "ORDER BY created_at")],
+                "selected": [dict(row) for row in conn.execute(
+                    "SELECT d.job,d.position,d.data,d.reason FROM decisions d JOIN jobs j ON j.id=d.job "
+                    "WHERE j.state='running' AND d.shadow=0 AND d.position IS NOT NULL AND NOT EXISTS "
+                    "(SELECT 1 FROM attempts a WHERE a.job=d.job AND a.query=d.query) ORDER BY d.position")],
+            }
+
     def job_snapshot(profile: Profile) -> dict:
         config = app.state.config
         return {
@@ -294,6 +308,11 @@ def create_app(
                 "WHERE a.job=? ORDER BY a.id", (job_id,),
             ):
                 attempts.setdefault(attempt["query"], []).append(dict(attempt))
+            decisions = {}
+            for d in conn.execute("SELECT * FROM decisions WHERE job=?", (job_id,)):
+                decisions.setdefault(d["query"], {})["shadow" if d["shadow"] else "active"] = {
+                    "position": d["position"], "score": d["score"], **json.loads(d["reason"]),
+                }
         items = []
         for query in islice(planned, offset, offset + limit):
             key = query.key(job["provider"], job["profile"])
@@ -308,8 +327,28 @@ def create_app(
                 "last_success": history.last_success if history else None,
                 "state": state,
                 "attempts": tried,
+                "decisions": decisions.get(key, {"why": "outside recorded shortlist or not planned"}),
             })
         return {"total": total, "offset": offset, "items": items}
+
+    @app.get("/jobs/{job_id}/decisions")
+    def decisions(job_id: str, shadow: bool = False, offset: Annotated[int, Param(ge=0)] = 0,
+                  limit: Annotated[int, Param(ge=1, le=1000)] = 200):
+        find_job(job_id)
+        with store.connect() as conn:
+            rows = conn.execute("""
+                SELECT d.*,a.job AS observed_job,a.state AS observed_state,a.finished_at AS observed_at,
+                    (SELECT min(o.base_minor) FROM observations o JOIN observation_sources s ON s.observation=o.id
+                     WHERE o.attempt=a.id AND o.currency=json_extract(d.data,'$.currency')
+                     AND s.event NOT IN ('expired','repeat') AND a.state='results') AS observed_min_minor
+                FROM decisions d LEFT JOIN attempts a ON a.id=(
+                    SELECT x.id FROM attempts x WHERE x.query=d.query AND x.started_at>=d.decided_at
+                       AND x.kind='discovery' AND x.finished_at IS NOT NULL ORDER BY x.started_at,x.id LIMIT 1
+                )
+                WHERE d.job=? AND d.shadow=? ORDER BY d.position IS NULL,d.position,d.query LIMIT ? OFFSET ?
+            """, (job_id, shadow, limit, offset))
+            return [{**dict(row), "data": json.loads(row["data"]), "reason": json.loads(row["reason"]),
+                     "observed_in_run": row["observed_job"] == job_id} for row in rows]
 
     @app.get("/jobs/{job_id}/observations")
     def observations(job_id: str, offset: Annotated[int, Param(ge=0)] = 0):
