@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import random
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .models import Offer, Outcome, Provider, Query, SearchResponse
+from .providers import Capability, Permission, Registration, Registry, existing
+from .requests import Deferred
 from .report import coverage, job_scope, job_targets, results
 from .search import assess, matches, order_queries, plan
 from .store import Store, stamp, utcnow
@@ -27,7 +30,7 @@ class Attempt:
 
 
 class Execution:
-    def __init__(self, store: Store, job: sqlite3.Row, provider: Provider, keep_raw: bool):
+    def __init__(self, store: Store, job: sqlite3.Row, provider: Provider | Registration, keep_raw: bool):
         self.store = store
         self.job = job
         started = time.monotonic()
@@ -35,20 +38,26 @@ class Execution:
         self.settings = self.profile.search
         self.deadline = started + self.settings.max_seconds
         self.timezone = ZoneInfo(self.profile.departure_timezone)
-        self.provider = provider
-        self.keep_raw = keep_raw
-        self.cooldown = store.pause(provider.identifier)
+        self.entry = provider if isinstance(provider, Registration) else existing(provider)
+        self.provider = self.entry.adapter
+        self.limits = self.entry.limits
+        self.keep_raw = keep_raw and self.entry.policy.raw == Permission.ALLOWED
+        self.cooldown = store.pause(self.entry.identifier)
+        self.deferred = None
         targets = job_targets(job)
+        variants = self.entry.validate(self.profile, job["source"] == "schedule")
+        if variants != json.loads(job["snapshot"]).get("variants", [{}]):
+            raise ValueError("Provider search scope changed while queued")
         self.has_dates = bool(targets) if targets is not None else today <= self.profile.date_through
         self.queries = []
         if self.has_dates and self.cooldown is None:
             self.queries = targets if targets is not None else order_queries(
-                plan(self.profile, origins, destinations, today), self.profile,
+                plan(self.profile, origins, destinations, today, variants), self.profile,
                 store.progress(job["profile"], job["provider"]), store.rotation_offset(job), self.settings.max_requests,
             )
         self.lock = asyncio.Lock()
         self.next_request_at = 0.0
-        last_request = store.last_request(provider.identifier)
+        last_request = store.last_request(self.entry.identifier)
         if last_request:
             last_started, last_spacing = last_request
             rest = max(last_spacing, self.settings.min_interval_seconds) - (utcnow() - last_started).total_seconds()
@@ -69,19 +78,34 @@ class Execution:
             await asyncio.sleep(max(0, self.next_request_at - time.monotonic()))
             if not self.can_start() or query.day < datetime.now(self.timezone).date():
                 return None
-            timeout = min(self.settings.timeout_seconds, self.deadline - time.monotonic())
-            attempt_id = self.store.begin_attempt(self.job, query, kind)
+            while True:
+                try:
+                    attempt_id = self.store.begin_attempt(self.job, query, kind, self.limits)
+                    break
+                except Deferred as exc:
+                    if not exc.delay or time.monotonic() + exc.delay >= self.deadline:
+                        self.deferred = str(exc)
+                        return None
+                    await asyncio.sleep(exc.delay)
+                    if not self.can_start():
+                        return None
+            timeout = min(self.limits.timeout_seconds, self.settings.timeout_seconds, self.deadline - time.monotonic())
             self.request_slots += 1
             self.next_request_at = time.monotonic() + self.settings.min_interval_seconds
-        response = await self.provider.search(query, timeout)
-        pause = None
+        try:
+            async with asyncio.timeout(timeout):
+                response = await self.provider.search(query, timeout)
+        except Exception as exc:
+            response = SearchResponse([], Outcome.FAILED, error=f"Provider failure ({type(exc).__name__})",
+                                      request_sent=None, retryable=isinstance(exc, (TimeoutError, OSError)))
+        pause = response.retry_after or None
         if response.outcome == Outcome.BLOCKED:
-            pause = max(self.settings.restriction_pause_seconds, response.retry_after or 0)
+            pause = max(self.settings.restriction_pause_seconds if self.entry.legacy else self.limits.cooldown_seconds,
+                        response.retry_after or 0)
         observations = self.store.finish_attempt(
-            self.job, query, attempt_id, kind, response, keep_raw=self.keep_raw, pause_seconds=pause,
+            self.job, query, attempt_id, kind, response, keep_raw=self.keep_raw, pause_seconds=pause, limits=self.limits,
         )
-        if pause is not None:
-            self.cooldown = self.store.pause(self.provider.identifier)
+        self.cooldown = self.store.pause(self.provider.identifier)
         event(
             "provider_attempt", job=self.job["id"], attempt=attempt_id, kind=kind,
             origin=query.origin, destination=query.destination, day=str(query.day),
@@ -91,22 +115,26 @@ class Execution:
 
     async def discover(self, query: Query) -> Attempt | None:
         last = None
-        for retry in range(self.settings.retry_limit + 1):
+        for retry in range(min(self.settings.retry_limit, self.limits.retries) + 1):
             if retry:
-                delay = self.settings.backoff_seconds * 2 ** (retry - 1)
-                if not self.can_start() or time.monotonic() + delay >= self.deadline:
+                delay = max(self.settings.backoff_seconds, self.limits.backoff_seconds) * 2 ** (retry - 1)
+                jitter = random.uniform(0, self.limits.jitter_seconds)
+                if not self.can_start() or time.monotonic() + delay + jitter >= self.deadline:
                     break
                 await asyncio.sleep(delay)
+                await asyncio.sleep(jitter)
             current = await self.attempt(query, "discovery")
             if current is None:
                 break
             last = current
             if not current.result.retryable or current.result.outcome == Outcome.BLOCKED:
                 break
+        if last and last.result.next_page and last.result.next_page > query.page and self.can_start():
+            return await self.discover(query.model_copy(update={"page": last.result.next_page})) or last
         return last
 
     async def recheck(self, query: Query, discovery: Attempt) -> None:
-        if discovery.result.outcome != Outcome.RESULTS:
+        if Capability.LIVE not in self.entry.capabilities or discovery.result.outcome != Outcome.RESULTS:
             return
         candidates: list[tuple[int, Offer]] = []
         for observation, offer in zip(discovery.observations, discovery.result.offers, strict=True):
@@ -135,7 +163,7 @@ class Execution:
     async def run(self) -> tuple[str, str]:
         if not self.has_dates:
             return "expired", "No unexpired departure dates"
-        size = self.settings.max_concurrent
+        size = min(self.settings.max_concurrent, self.limits.max_concurrent)
         failures = 0
         failure_limit = self.settings.max_consecutive_failures
         stopped_for_failures = False
@@ -163,6 +191,8 @@ class Execution:
             return "blocked", f"{self.cooldown['reason']}; provider paused until {self.cooldown['until_at']}"
         if stopped_for_failures:
             return "partial", f"Stopped after {failure_limit} consecutive failed searches"
+        if self.deferred:
+            return "partial", self.deferred
         if counts["successful"] == counts["planned"]:
             return "completed", "Every planned combination was queried successfully"
         if counts["deferred"]:
@@ -177,7 +207,7 @@ class Execution:
         return "partial", reason
 
 
-async def worker(store: Store, provider: Provider, wake: asyncio.Event, keep_raw: bool) -> None:
+async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw: bool) -> None:
     while True:
         wake.clear()
         job = store.next_job()
@@ -190,8 +220,7 @@ async def worker(store: Store, provider: Provider, wake: asyncio.Event, keep_raw
             snapshot["as_of"] = utcnow().astimezone(departure_zone).date().isoformat()
             store.update_snapshot(job["id"], snapshot)
             job = store.job(job["id"])
-            if job["provider"] != provider.identifier:
-                raise ValueError(f"Unknown queued provider: {job['provider']}")
+            provider = registry.entries[job["provider"]]
             execution = await asyncio.to_thread(Execution, store, job, provider, keep_raw)
             state, reason = await execution.run()
         except asyncio.CancelledError:

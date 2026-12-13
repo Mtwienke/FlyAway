@@ -35,7 +35,12 @@ def coverage(store: Store, job: sqlite3.Row) -> tuple[dict, list[dict]]:
         rows = list(conn.execute(
             "SELECT query,kind,state,request_sent,error FROM attempts WHERE job=? ORDER BY id", (job["id"],),
         ))
-    discovery = {row["query"]: row["state"] for row in rows if row["kind"] == "discovery"}
+    discovery = {}
+    for row in rows:
+        if row["kind"] == "discovery":
+            if row["state"] == "empty" and discovery.get(row["query"]) == "results":
+                continue  # End of pagination, earlier pages contained valid results.
+            discovery[row["query"]] = row["state"]
     counts = Counter(discovery.values())
     successes = sum(counts[status] for status in SUCCESS)
     errors = Counter((row["state"], row["error"]) for row in rows if row["error"])

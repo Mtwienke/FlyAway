@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Iterator
 from uuid import uuid4
 
-from .config import Airport, Configuration, Profile, Retention
+from .config import Airport, Configuration, Limits, Profile, Retention
 from .matching import record_source
 from .migrate import initialize
 from .models import Offer, Query, SearchResponse, digest
+from .requests import admit
 from .search import Progress, assess
 
 
@@ -30,6 +31,9 @@ def same_search_scope(previous: dict, current: dict) -> bool:
     return (
         previous["origins"] == current["origins"] and previous["destinations"] == current["destinations"]
         and all(earlier[key] == later[key] for key in query_fields)
+        and all(earlier.get(key) == later.get(key) for key in ("return_from", "return_through"))
+        and all(earlier.get(key, 0) == later.get(key, 0) for key in ("children", "infants"))
+        and previous.get("variants", [{}]) == current.get("variants", [{}])
         and earlier["search"]["max_requests"] >= later["search"]["max_requests"]
     )
 
@@ -99,8 +103,8 @@ class Store:
         with self.connect(write=True) as conn:
             if not settings["allow_overlap"]:
                 active = conn.execute(
-                    "SELECT id FROM jobs WHERE profile=? AND state IN ('queued','running') ORDER BY created_at LIMIT 1",
-                    (profile,),
+                    "SELECT id FROM jobs WHERE profile=? AND provider=? AND state IN ('queued','running') "
+                    "ORDER BY created_at LIMIT 1", (profile, provider),
                 ).fetchone()
                 if active:
                     return active["id"], False, "existing_job"
@@ -121,8 +125,8 @@ class Store:
             elif source == "schedule":
                 cutoff = now - timedelta(hours=settings["minimum_scheduled_interval_hours"])
                 recent = conn.execute(
-                    "SELECT id FROM jobs WHERE profile=? AND source='schedule' AND created_at>=? "
-                    "ORDER BY created_at DESC LIMIT 1", (profile, cutoff.isoformat()),
+                    "SELECT id FROM jobs WHERE profile=? AND provider=? AND source='schedule' AND created_at>=? "
+                    "ORDER BY created_at DESC LIMIT 1", (profile, provider, cutoff.isoformat()),
                 ).fetchone()
                 if recent:
                     return recent["id"], False, "schedule_interval"
@@ -195,23 +199,29 @@ class Store:
             return datetime.fromisoformat(row["started_at"]), row["spacing"]
         return None
 
-    def begin_attempt(self, job: sqlite3.Row, query: Query, kind: str) -> int:
-        now = stamp()
+    def begin_attempt(self, job: sqlite3.Row, query: Query, kind: str, limits: Limits | None = None) -> int:
+        limits = limits or Limits()
         query_id = query.key(job["provider"], job["profile"])
         with self.connect(write=True) as conn:
+            instant = utcnow()
+            now = instant.isoformat()
+            fingerprint = admit(conn, job, query, kind, instant, limits)
             conn.execute(
                 "INSERT INTO queries(id,profile,provider,data,last_attempt) VALUES (?,?,?,?,?) ON CONFLICT(id) "
                 "DO UPDATE SET last_attempt=CASE WHEN ?='discovery' THEN excluded.last_attempt ELSE queries.last_attempt END",
-                (query_id, job["profile"], job["provider"], query.model_dump_json(), now, kind),
+                (query_id, job["profile"], job["provider"], query.model_dump_json(exclude={"page"}), now, kind),
             )
-            return conn.execute(
+            attempt = conn.execute(
                 "INSERT INTO attempts(job,query,kind,started_at,state) VALUES (?,?,?,?,'in_flight')",
                 (job["id"], query_id, kind, now),
             ).lastrowid
+            conn.execute("INSERT INTO request_usage VALUES (?,?,?,?,?,?,NULL,NULL)",
+                         (attempt, job["provider"], fingerprint, now, query.page, limits.cost_micros))
+            return attempt
 
     def finish_attempt(
         self, job: sqlite3.Row, query: Query, attempt: int, kind: str, result: SearchResponse,
-        *, keep_raw: bool, pause_seconds: int | None,
+        *, keep_raw: bool, pause_seconds: int | None, limits: Limits | None = None,
     ) -> list[int]:
         now = utcnow()
         raw = gzip.compress(result.raw) if keep_raw and result.raw is not None else None
@@ -222,6 +232,20 @@ class Store:
                 "UPDATE attempts SET finished_at=?, state=?, request_sent=?, error=?, raw_gzip=? WHERE id=?",
                 (now.isoformat(), result.outcome, result.request_sent, result.error, raw, attempt),
             )
+            conn.execute("UPDATE request_usage SET rate_remaining=?,rate_reset=? WHERE attempt=?",
+                         (result.rate_remaining, result.rate_reset, attempt))
+            if result.rate_remaining == 0:
+                pause_seconds = max(pause_seconds or 0, result.rate_reset or 60)
+            if limits and limits.circuit_failures and result.outcome in {"failed", "invalid"}:
+                recent = conn.execute(
+                    "SELECT a.state FROM request_usage u JOIN attempts a ON u.attempt=a.id "
+                    "WHERE u.provider=? AND a.finished_at IS NOT NULL AND a.finished_at>=? "
+                    "ORDER BY a.finished_at DESC LIMIT ?",
+                    (job["provider"], (now - timedelta(seconds=limits.cooldown_seconds)).isoformat(),
+                     limits.circuit_failures),
+                ).fetchall()
+                if len(recent) == limits.circuit_failures and all(r[0] in {"failed", "invalid"} for r in recent):
+                    pause_seconds = max(pause_seconds or 0, limits.cooldown_seconds)
             if pause_seconds is not None:
                 conn.execute(
                     "INSERT INTO provider_pause VALUES (?,?,?) ON CONFLICT(provider) DO UPDATE SET "
@@ -230,12 +254,13 @@ class Store:
                 )
             if kind == "discovery" and result.outcome in {"results", "empty"}:
                 last_price = min(
-                    (o.base_price.minor for o in result.offers if not o.indicative and o.base_price
+                    (o.base_price.minor for o in result.offers if (not o.expires_at or o.expires_at > now) and o.base_price
                      and o.base_price.currency == query.currency), default=None,
                 )
                 conn.execute(
-                    "UPDATE queries SET last_success=?, last_price=? WHERE id=?",
-                    (now.isoformat(), last_price, query.key(job["provider"], job["profile"])),
+                    "UPDATE queries SET last_success=?,last_price=CASE WHEN ?=1 OR last_price IS NULL THEN ? "
+                    "ELSE min(last_price,coalesce(?,last_price)) END WHERE id=?",
+                    (now.isoformat(), query.page, last_price, last_price, query.key(job["provider"], job["profile"])),
                 )
             for index, offer in enumerate(result.offers):
                 stable_id = offer.identity(job["provider"])
@@ -243,7 +268,7 @@ class Store:
                 data = offer.model_dump(mode="json")
                 itinerary_data = {key: data[key] for key in (
                     "origin", "destination", "departure_day", "departure", "arrival", "duration_minutes",
-                    "stops", "airlines", "segments", "layovers",
+                    "stops", "airlines", "segments", "layovers", "onward",
                 )}
                 conn.execute(
                     "INSERT OR IGNORE INTO itineraries VALUES (?,?,?,?,?)",

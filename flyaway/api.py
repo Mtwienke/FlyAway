@@ -18,9 +18,11 @@ from .browser_provider import FastFlightsPlaywright
 from .config import Code, Profile, load_config
 from .fast_flights_provider import FastFlights
 from .models import Provider, Query
-from .report import TERMINAL, coverage, job_scope, job_targets, results
+from .providers import Registry, build_registry
+from .report import TERMINAL, coverage, job_scope, job_targets, planned_count, results
+from .requests import usage
 from .runner import worker
-from .search import departure_days, plan
+from .search import plan
 from .store import Store, utcnow
 
 
@@ -52,6 +54,7 @@ class TargetedJobRequest(BaseModel, extra="forbid"):
 
 def create_app(
     config_dir: Path, database: Path, provider: Provider | None = None, default_profile: str | None = None,
+    registry: Registry | None = None,
 ) -> FastAPI:
     store = Store(database)
     provider = provider or FastFlights()
@@ -59,6 +62,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         config, airports = load_config(config_dir)
+        app.state.registry = registry or build_registry(config, provider)
         if default_profile is not None:
             if default_profile not in config.profiles:
                 raise ValueError(f"Unknown default profile: {default_profile}")
@@ -75,7 +79,7 @@ def create_app(
             app.state.config = config
             app.state.airports = airports
             app.state.wake = asyncio.Event()
-            task = asyncio.create_task(worker(store, provider, app.state.wake, config.retention.raw_days > 0))
+            task = asyncio.create_task(worker(store, app.state.registry, app.state.wake, config.retention.raw_days > 0))
             try:
                 yield
             finally:
@@ -107,6 +111,38 @@ def create_app(
     def capabilities():
         return {"id": provider.identifier, "capabilities": provider.get_provider_capabilities()}
 
+    @app.get("/providers")
+    def providers():
+        response = {}
+        with store.connect() as conn:
+            for name, entry in app.state.registry.entries.items():
+                pause = store.pause(name)
+                last = conn.execute(
+                    "SELECT a.state,a.finished_at,u.rate_remaining,u.rate_reset FROM request_usage u "
+                    "JOIN attempts a ON a.id=u.attempt WHERE u.provider=? AND a.finished_at IS NOT NULL "
+                    "ORDER BY a.finished_at DESC LIMIT 1", (name,),
+                ).fetchone()
+                success = conn.execute(
+                    "SELECT max(a.finished_at) FROM request_usage u JOIN attempts a ON a.id=u.attempt "
+                    "WHERE u.provider=? AND a.state IN ('results','empty')", (name,),
+                ).fetchone()[0]
+                counts = [dict(r) for r in conn.execute(
+                    "SELECT mode,market,event,count(*) AS observations FROM observation_sources "
+                    "WHERE provider=? GROUP BY mode,market,event", (name,),
+                )]
+                response[name] = {
+                    "enabled": entry.enabled, "configuration_error": entry.problem,
+                    "policy": entry.policy, "capabilities": sorted(entry.capabilities),
+                    "details": entry.adapter.get_provider_capabilities(), "limits": entry.limits,
+                    "usage": usage(conn, name, utcnow(), entry.limits), "last_success": success,
+                    "pause": dict(pause) if pause else None, "last_attempt": dict(last) if last else None,
+                    "health": "disabled" if not entry.enabled else "misconfigured" if entry.problem else
+                              "paused" if pause else "unknown" if not last else
+                              "ok" if last["state"] in {"empty", "results"} else "degraded",
+                    "observation_counts": counts,
+                }
+        return response
+
     @app.get("/profiles/{name}")
     def profile_info(name: str):
         profile_id, profile = find_profile(name)
@@ -128,12 +164,37 @@ def create_app(
         }
 
     def enqueue(profile_id: str, snapshot: dict, source: str, *, daily_since: datetime | None = None):
+        profile = Profile.model_validate(snapshot["profile"])
+        submitted, skipped = [], {}
         store.prune(app.state.config.retention)
-        job_id, created, reuse_reason = store.start_job(
-            profile_id, provider.identifier, snapshot, source, daily_since=daily_since,
-        )
+        for name in profile.providers or [provider.identifier]:
+            entry = app.state.registry.entries.get(name)
+            if entry is None:
+                skipped[name] = "Unknown provider"
+                continue
+            try:
+                variants = entry.validate(profile, source == "schedule")
+            except ValueError as exc:
+                skipped[name] = str(exc)
+                continue
+            if "targets" in snapshot and (variants != [{}] or profile.return_from):
+                skipped[name] = "Targeted jobs require a single exact one-way variant"
+                continue
+            if daily_since and store.pause(name):
+                skipped[name] = "provider_paused"
+                continue
+            job_id, created, reuse_reason = store.start_job(
+                profile_id, name, {**snapshot, "variants": variants}, source, daily_since=daily_since,
+            )
+            submitted.append({"id": job_id, "created": created, "reuse_reason": reuse_reason})
+        if not submitted:
+            if daily_since:
+                return {"id": None, "created": False, "reuse_reason": next(iter(skipped.values()))}
+            raise HTTPException(409, skipped)
         app.state.wake.set()
-        return {"id": job_id, "created": created, "reuse_reason": reuse_reason}
+        if len(submitted) == 1 and not skipped:
+            return submitted[0]
+        return {**submitted[0], "jobs": submitted, "skipped": skipped}
 
     @app.post("/jobs", status_code=202)
     async def start_job(request: JobRequest):
@@ -160,8 +221,6 @@ def create_app(
             return {"id": None, "created": False, "reuse_reason": "not_due"}
         if date.fromisoformat(snapshot["as_of"]) > profile.date_through:
             return {"id": None, "created": False, "reuse_reason": "expired"}
-        if store.pause(provider.identifier) is not None:
-            return {"id": None, "created": False, "reuse_reason": "provider_paused"}
         midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
         return enqueue(profile_id, snapshot, "schedule", daily_since=midnight)
 
@@ -182,7 +241,7 @@ def create_app(
         snapshot["targets"] = [
             Query(
                 **target.model_dump(), adults=profile.adults, cabin=profile.cabin,
-                currency=profile.currency, language=profile.language,
+                currency=profile.currency, language=profile.language, children=profile.children, infants=profile.infants,
             ).model_dump(mode="json")
             for target in request.targets
         ]
@@ -197,14 +256,14 @@ def create_app(
     def recent_jobs(limit: Annotated[int, Param(ge=1, le=100)] = 20):
         with store.connect() as conn:
             return [dict(row) for row in conn.execute(
-                "SELECT id,profile,source,state,reason,created_at,finished_at FROM jobs ORDER BY created_at DESC LIMIT ?",
+                "SELECT id,profile,provider,source,state,reason,created_at,finished_at FROM jobs ORDER BY created_at DESC LIMIT ?",
                 (limit,),
             )]
 
     @app.get("/jobs/{job_id}")
     def status(job_id: str):
         job = find_job(job_id)
-        return {key: job[key] for key in ("id", "state", "reason", "started_at", "finished_at")}
+        return {key: job[key] for key in ("id", "provider", "state", "reason", "started_at", "finished_at")}
 
     @app.get("/jobs/{job_id}/result")
     def job_result(job_id: str):
@@ -222,16 +281,17 @@ def create_app(
         profile, origins, destinations, today = job_scope(job)
         targeted = job_targets(job)
         if targeted is None:
-            total = len(origins) * len(destinations) * len(departure_days(profile, today))
-            planned = plan(profile, origins, destinations, today)
+            total = planned_count(job)
+            planned = plan(profile, origins, destinations, today, json.loads(job["snapshot"]).get("variants"))
         else:
             total, planned = len(targeted), iter(targeted)
         progress = store.progress(job["profile"], job["provider"])
         with store.connect() as conn:
             attempts = {}
             for attempt in conn.execute(
-                "SELECT id,query,kind,started_at,finished_at,state,request_sent,error,"
-                "raw_gzip IS NOT NULL AS raw_available FROM attempts WHERE job=? ORDER BY id", (job_id,),
+                "SELECT a.id,a.query,a.kind,a.started_at,a.finished_at,a.state,a.request_sent,a.error,u.page,"
+                "a.raw_gzip IS NOT NULL AS raw_available FROM attempts a JOIN request_usage u ON u.attempt=a.id "
+                "WHERE a.job=? ORDER BY a.id", (job_id,),
             ):
                 attempts.setdefault(attempt["query"], []).append(dict(attempt))
         items = []
@@ -239,10 +299,14 @@ def create_app(
             key = query.key(job["provider"], job["profile"])
             history = progress.get(query)
             tried = attempts.get(key, [])
+            states = [attempt["state"] for attempt in tried if attempt["kind"] == "discovery"]
+            state = states[-1] if states else "deferred"
+            if state == "empty" and "results" in states:
+                state = "results"
             items.append({
                 "id": key, "query": query, "last_attempt": history.last_attempt if history else None,
                 "last_success": history.last_success if history else None,
-                "state": next((attempt["state"] for attempt in reversed(tried) if attempt["kind"] == "discovery"), "deferred"),
+                "state": state,
                 "attempts": tried,
             })
         return {"total": total, "offset": offset, "items": items}
@@ -252,8 +316,9 @@ def create_app(
         find_job(job_id)
         with store.connect() as conn:
             rows = conn.execute(
-                "SELECT o.*, a.query, a.kind, a.state, v.outcome AS recheck, v.checked_at "
+                "SELECT o.*, s.*, a.query, a.kind, a.state, v.outcome AS recheck, v.checked_at "
                 "FROM observations o JOIN attempts a ON a.id=o.attempt "
+                "JOIN observation_sources s ON s.observation=o.id "
                 "LEFT JOIN verifications v ON v.discovery=o.id WHERE a.job=? ORDER BY o.id LIMIT 100 OFFSET ?",
                 (job_id, offset),
             ).fetchall()
@@ -263,13 +328,24 @@ def create_app(
     def history(itinerary: str, offset: Annotated[int, Param(ge=0)] = 0):
         with store.connect() as conn:
             rows = conn.execute(
-                "SELECT o.*, a.job, a.query, a.kind, a.state, q.data AS search_query, v.checked_at "
+                "SELECT o.*, s.*, a.job, a.query, a.kind, a.state, q.data AS search_query, v.checked_at "
                 "FROM observations o JOIN attempts a ON a.id=o.attempt JOIN queries q ON q.id=a.query "
+                "JOIN observation_sources s ON s.observation=o.id "
                 "LEFT JOIN verifications v ON v.discovery=o.id "
                 "WHERE o.itinerary=? ORDER BY o.retrieved_at DESC, o.id DESC LIMIT 100 OFFSET ?", (itinerary, offset),
             ).fetchall()
             return [{**dict(row), "data": json.loads(row["data"]), "search_query": Query.model_validate_json(row["search_query"])}
                     for row in rows]
+
+    @app.get("/flights/{physical_key}/offers")
+    def comparison(physical_key: str, offset: Annotated[int, Param(ge=0)] = 0):
+        with store.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT o.id,o.itinerary,o.base_minor,o.currency,o.total_minor,o.total_currency,o.retrieved_at,"
+                "o.verification_status,s.fare_key,s.event,s.provider,s.market,s.mode,s.expires_at "
+                "FROM observation_sources s JOIN observations o ON s.observation=o.id WHERE s.physical_key=? "
+                "ORDER BY o.retrieved_at DESC LIMIT 100 OFFSET ?", (physical_key, offset),
+            )]
 
     @app.get("/attempts/{attempt}/raw")
     def raw(attempt: int):

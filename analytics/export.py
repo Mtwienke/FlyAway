@@ -23,6 +23,10 @@ WITH discovery AS (
     JOIN queries q ON q.id = a.query
     WHERE a.kind = 'discovery' AND a.finished_at IS NOT NULL
       AND json_extract(q.data, '$.adults') = 1
+      AND coalesce(json_extract(q.data, '$.children'),0) = 0
+      AND coalesce(json_extract(q.data, '$.infants'),0) = 0
+      AND json_extract(q.data, '$.return_day') IS NULL
+      AND json_extract(q.data, '$.market') IS NULL
       AND json_extract(q.data, '$.cabin') = 'economy'
       AND json_extract(q.data, '$.currency') = 'EUR'
 ), ranked AS (
