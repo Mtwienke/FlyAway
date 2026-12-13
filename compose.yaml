@@ -8,6 +8,7 @@ services:
       FLYAWAY_CONFIG: /config
       FLYAWAY_DB: /data/flyaway.sqlite
       FLYAWAY_LOG_LEVEL: ${FLYAWAY_LOG_LEVEL:-INFO}
+      TRAVELPAYOUTS_API_TOKEN: ${TRAVELPAYOUTS_API_TOKEN:-}
       SQLITE_TMPDIR: /tmp
     volumes:
       - ./config:/config:ro

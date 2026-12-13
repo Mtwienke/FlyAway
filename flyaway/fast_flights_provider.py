@@ -3,9 +3,8 @@ import base64
 import binascii
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
-from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode, urlsplit
 
 from fast_flights import FlightQuery, Passengers, create_query
@@ -16,6 +15,7 @@ from primp import AsyncClient
 from selectolax.lexbor import LexborHTMLParser
 
 from .models import Layover, Offer, Outcome, Query, SearchResponse, Segment, parse_money
+from .providers import retry_after_seconds
 
 SEARCH_URL = "https://www.google.com/travel/flights/search"
 
@@ -106,7 +106,7 @@ def _offer(row: list, query: Query, url: str) -> Offer:
             for item in (_slot(itinerary, 13) or [])
         ],
         base_price=parse_money(amount, currency), quoted_amount=str(amount) if amount is not None else None,
-        quoted_currency=currency, search_url=url,
+        quoted_currency=currency, search_url=url, cabin=query.cabin,
     )
 
 
@@ -154,17 +154,6 @@ def parse_response(raw: bytes, query: Query, url: str) -> SearchResponse:
     if invalid_rows:
         return SearchResponse(offers, Outcome.INVALID, raw, f"{invalid_rows} malformed or mismatched itinerary row(s)")
     return SearchResponse(offers, Outcome.RESULTS if offers else Outcome.EMPTY, raw)
-
-
-def retry_after_seconds(header: str | None) -> int | None:
-    if header:
-        if header.isdecimal():
-            return min(int(header), 31536000)
-        try:
-            return max(0, min(31536000, int((parsedate_to_datetime(header) - datetime.now(UTC)).total_seconds())))
-        except (TypeError, ValueError, OverflowError):
-            pass
-    return None
 
 
 class FastFlights:
