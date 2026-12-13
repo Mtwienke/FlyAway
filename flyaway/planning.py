@@ -101,6 +101,9 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
         context.signals = set(candidates)
         if mode != "current":
             context.history = load_history(db, provider, profile_id, now)
+            first = db.execute("SELECT min(started_at) FROM jobs WHERE profile=? AND provider=?",
+                               (profile_id, provider)).fetchone()[0]
+            context.first_seen = datetime.fromisoformat(first) if first else now
         for values in usage(db, provider, now, entry.limits).values():
             if values["remaining"] is not None:
                 context.budget = min(context.budget, values["remaining"])
@@ -120,6 +123,8 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
         if shadow:
             save_decisions(db, job, "adaptive", shadow, now, shadow=True)
     warning = "Provider request or spending budget exhausted" if not context.budget else None
+    if context.budget and context.budget < profile.search.max_requests and len(chosen.chosen) == context.budget:
+        warning = "Plan capped by remaining provider request or spending budget"
     if not chosen.chosen and chosen.postponed and not warning:
         warning = chosen.postponed[0].reason
     return [d.query for d in chosen.chosen], candidates, warning

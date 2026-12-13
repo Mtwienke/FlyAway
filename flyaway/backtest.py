@@ -49,8 +49,8 @@ def samples(db, job, profile):
             sample.cached |= offer.indicative
             product = fare_key(offer, job["provider"], q) or f"ambiguous:{obs['id']}"
             sample.products.add(product)
-            price = offer.base_price
-            if not price or price.currency != profile.currency or not offer.duration_minutes:
+            price = offer.comparable_price(profile.currency)
+            if not price or not offer.duration_minutes:
                 continue
             if offer.duration_minutes > profile.max_duration_minutes:
                 continue
@@ -123,6 +123,7 @@ class Replay:
     def decide(self, profile, when, space, budget, cached, cost):
         self.reveal(when)
         context = Context(profile, when, budget, self.history, self.slots, cached=cached, progress=self.progress)
+        context.first_seen = datetime.fromisoformat(self.decisions[0]["time"]) if self.decisions else when
         context.limits.cost_micros = cost
         chosen = [d.query for d in STRATEGIES[self.name].select(space(), context).chosen]
         self.decisions.append({"time": when.isoformat(), "slots": len(chosen),

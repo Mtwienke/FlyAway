@@ -104,6 +104,7 @@ class Optimization(Settings):
     explore: float = Field(0.25, ge=0, le=1)
     weights: dict[str, Annotated[float, Field(ge=0, le=100)]] = {}
     verify_cached: bool = False
+    expected_interval_hours: float = Field(24, gt=0, le=744)
 
     @model_validator(mode="after")
     def check_shares(self):

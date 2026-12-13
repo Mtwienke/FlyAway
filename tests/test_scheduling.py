@@ -63,6 +63,15 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(self.adaptive.select([q], self.ctx).chosen, [])
         self.assertEqual(len(STRATEGIES["uniform"].select([q], self.ctx).chosen), 1)
 
+    def test_deadlines_reserve_capacity_before_starvation(self):
+        self.ctx.first_seen = self.now - timedelta(hours=49)
+        self.ctx.budget = 2
+        self.ctx.history = {q: History(attempted=self.now - timedelta(hours=6), prices=[100])
+                            for q in self.queries[2:6]}
+        decisions = self.adaptive.select(self.queries[:6], self.ctx).chosen
+        self.assertEqual({d.query for d in decisions}, set(self.queries[:2]))
+        self.assertEqual({d.reason for d in decisions}, {"coverage deadline"})
+
     def test_shadow_only_executes_original_plan(self):
         self.profile.search.optimization.strategy = "shadow"
         self.profile.search.max_requests = 3

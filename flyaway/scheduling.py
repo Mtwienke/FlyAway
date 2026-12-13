@@ -53,6 +53,7 @@ class Context:
     cached: bool = False
     signals: set[Query] = field(default_factory=set)
     progress: dict[Query, Progress] = field(default_factory=dict)
+    first_seen: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -158,10 +159,19 @@ class Rotation:
                 continue
             values = features(q, h, context, target, today) if self.adaptive else {}
             score = sum(weights[k] * v for k, v in values.items()) / sum(weights.values())
-            ranked.append((q, elapsed, score, rng.random(), h.attempts,
-                           h.attempted is not None and elapsed >= wait))
+            since = h.attempted or context.first_seen or context.now
+            ranked.append((q, elapsed, score, rng.random(), h.attempts, age(context.now, since)))
         oldest = sorted(ranked, key=lambda x: (-x[1], x[3]))
-        overdue = [row for row in oldest if row[5]]
+        due = sorted(ranked, key=lambda x: (-x[5], x[3]))
+        overdue = sum(row[5] >= wait for row in due)
+        # Earliest deadline first: reserve slots now if a prefix could not fit
+        # into the remaining runs before its deadline. Don't spend the entire
+        # budget trying to catch up an impossible backlog.
+        interval = options.expected_interval_hours * 3600
+        capacity = context.budget * max(1, int(wait // interval))
+        required = max((i - max(0, int((wait - row[5]) // interval)) * context.budget
+                        for i, row in enumerate(due, 1)), default=0)
+        reserve = max(overdue, required) if capacity >= total else overdue
         lanes = (
             iter(sorted(ranked, key=lambda x: (-x[2], x[3]))),
             iter(sorted(ranked, key=lambda x: (x[4], x[3]))),
@@ -178,8 +188,8 @@ class Rotation:
         for i, lane in enumerate(allocations(options, min(context.budget, len(ranked)), context.offset)):
             if not self.adaptive:
                 lane = 2
-            if self.adaptive and i < len(overdue):
-                row, reason = overdue[i], "maximum wait"
+            if self.adaptive and i < reserve:
+                row, reason = due[i], "maximum wait" if i < overdue else "coverage deadline"
             else:
                 row = next(item for item in lanes[lane] if item[0] not in selected)
                 reason = ("exploit", "explore", "coverage")[lane]
@@ -190,11 +200,9 @@ class Rotation:
                 break
             if row[0] not in selected:
                 postponed.append(explain(row, "outside allocated slots"))
-        interval = max(1, context.profile.search.minimum_scheduled_interval_hours * 3600)
-        capacity = context.budget * max(1, wait // interval)
         warning = None
-        if len(overdue) > context.budget or capacity < total or wait < interval:
-            warning = (f"Coverage at risk: {len(overdue)} overdue, {total} candidates, "
+        if required > context.budget or capacity < total or wait < interval:
+            warning = (f"Coverage at risk: {overdue} overdue, {total} candidates, "
                        f"{context.budget} slots/run, at most {capacity} slots per maximum wait at configured cadence")
         return Selection(chosen, postponed, warning)
 
