@@ -112,6 +112,21 @@ Edit [`config/profiles.json`](config/profiles.json), then `docker compose restar
 - Optional `positioning_costs` map airport codes to reliable amounts in the configured currency. Positioning affects ranking only, with the amount shown separately. Unknown positioning is not a confirmed zero cost. Price comparisons use exact minor units and the configured currency; no FX estimates are used.
 - Raw bodies and historical jobs, observations and notifications are retained for 14 and 365 days respectively by default. Change `retention` in the configuration. Reports are historical snapshots as of the stated retrieval/completion time. Latest search timestamps are kept separately for rotation.
 
+## Fare analytics
+
+With the FlyAway search container running, export the saved history and start the independent dashboard:
+
+```sh
+python3 analytics/refresh.py
+docker compose -f compose.analytics.yaml up -d --build --wait
+```
+
+Open [FlyAway Analytics](http://127.0.0.1:8501). The **Travel dates** tab compares the cheapest fares across connections as boxplots and shows coverage for each date. **Connection** shows the cheapest displayed fare by departure date for a selected route and research day, with a €350 reference line. **Compare destinations** shows one line per destination for a selected departure airport. The legend compares each route’s fares with its own earlier averages, matching on departure date. **3D history** shows the selected route across all research days in the departure window. Fares are one-way economy for one adult, in EUR and up to 40 hours, with baggage and checkout totals unverified.
+
+The export uses the latest valid discovery response per provider, connection, departure date and Berlin research day. A later successful search that returns no offers replaces an earlier fare that day; an error does not. Coverage counts the connections selected from the recorded search history in the departure window.
+
+Re-run `python3 analytics/refresh.py` after searches, or run it from a separate scheduler with `docker` on its `PATH`. Use **Reload snapshot** if the dashboard is already open. The refresh reads SQLite inside the existing search container in read-only mode and atomically replaces `data/analytics/fares.json`. If the refresh fails, the dashboard keeps its previous snapshot. The dashboard mounts only the ignored snapshot directory and can run while searches are stopped.
+
 ## Tests and troubleshooting
 
 ```sh
