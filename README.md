@@ -2,7 +2,7 @@
 
 Self-hosted one-way flight monitoring for an existing n8n instance. n8n schedules and polls asynchronous jobs; an internal FastAPI service uses Fast Flights, tracks observations and search coverage in SQLite, and returns a report. The default notification channel is a local report in n8n and SQLite. No paid API or LLM is required.
 
-**Local deployment (2026-12-10):** Fast Flights uses a dedicated Playwright/Chrome profile on the Mac. An n8n test with Chrome visible and unattended returned and saved 9 live XIY → FRA itineraries for January 5; the lowest displayed fare was EUR 730. Headless results were intermittent. The daily schedule remains unpublished pending a repeat successful end-to-end test. See [Playwright setup](#playwright-transport) and the [provider findings](docs/provider.md).
+The daily workflow searches `january-core` followed by `january-expansion` at **08:00 Asia/Shanghai**. If the Mac sleeps through the start, n8n checks every 15 minutes while it is awake and queues any missing batch for that day. It uses two visible, unattended Chrome tabs in the dedicated Playwright profile. See [Playwright setup](#playwright-transport) and the [provider findings](docs/provider.md).
 
 ## Run locally
 
@@ -33,37 +33,32 @@ uv pip sync requirements-browser.txt
 
 # If Google asks for consent, make your choice in the FlyAway Chrome window.
 .venv/bin/python -m flyaway.browser XIY FRA 2027-01-05 --visible
-.venv/bin/python -m flyaway.browser XIY FRA 2027-01-05
 
-# Start the bridge and have macOS load it at subsequent logins.
-.venv/bin/python scripts/setup_browser_bridge.py
-ln -s "$PWD/data/local.flyaway.browser.plist" "$HOME/Library/LaunchAgents/local.flyaway.browser.plist"
-launchctl bootstrap "gui/$(id -u)" "$PWD/data/local.flyaway.browser.plist"
+# Create the LaunchAgent with two reusable tabs and load it at subsequent logins.
+.venv/bin/python scripts/setup_browser_bridge.py --headed --tabs 2
+install -m 644 data/local.flyaway.browser.plist "$HOME/Library/LaunchAgents/local.flyaway.browser.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.flyaway.browser.plist"
 docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.yaml up -d --build --wait
 ```
 
 `data/` is ignored and contains the dedicated browser profile, token and bridge log. Use `launchctl print "gui/$(id -u)/local.flyaway.browser"` for local status. If the browser needs a new consent choice, let the current job finish before opening the visible probe. The unattended browser stops when Google requests consent or challenges access. It only opens the stock Flights entry point for automated results; the `/travel/flights/search` links in reports are for manual review.
 
-With the override, the default is `china-germany-browser-pilot`: XIY → FRA or MUC, January 5–7, **one query per run**, with six combinations rotated over successive executions. The Mac must be running, awake, and logged in for the browser bridge to work. Use Compose without the override to switch back to direct HTTP if that transport becomes usable.
+With the override, unqualified CLI searches still use the one-query `china-germany-browser-pilot` profile. The n8n workflow selects its own two January profiles explicitly. The Mac must be running, awake, and logged in for the browser bridge to work. Use Compose without the override to switch back to direct HTTP if that transport becomes usable.
 
-For one **visible, unattended** n8n test, start `.venv/bin/python -m flyaway.browser_bridge --headed --port 8766` in a separate terminal. In the project directory, point the existing service at that bridge and the one-query test profile:
+To check the bridge with a single live lookup, use the smoke profile:
 
 ```sh
-FLYAWAY_BROWSER_BRIDGE=http://host.docker.internal:8766 \
-FLYAWAY_DEFAULT_PROFILE=china-germany-browser-smoke \
-docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.yaml up -d --wait
+docker compose exec -T flyaway python -m flyaway.cli search --profile china-germany-browser-smoke --wait
 ```
 
-Run the n8n manual trigger once. Unlike the interactive `--visible` probe, the `--headed` bridge exits the search if a consent prompt or access challenge appears. After testing, stop the temporary bridge and start Compose with the usual browser override, without the two temporary environment values.
-
-To run a larger batch with reusable tabs, start the bridge with `--headed --tabs 2 --port 8766`. Point Compose at that port as above, without the `FLYAWAY_DEFAULT_PROFILE` override, and invoke the selected profiles explicitly:
+To run either full batch independently of n8n, select its profile:
 
 ```sh
 docker compose exec -T flyaway python -m flyaway.cli search --profile january-core --wait
 docker compose exec -T flyaway python -m flyaway.cli search --profile january-expansion --wait
 ```
 
-These profiles cover all dates January 7–15, 2027 for their respective departure airports, with FRA, MUC, DUS and BER as destinations. They plan 108 and 144 combinations, respectively, and space starts by at least two seconds even when a lookup overlaps. The bridge keeps an independent navigation guard per tab and refuses new browser requests after an access restriction. Review the first report before starting the second if there are deferred searches or access errors.
+These profiles cover all dates January 7–15, 2027 for their respective departure airports, with FRA, MUC, DUS and BER as destinations. They plan 108 and 144 combinations, respectively, and space starts by at least two seconds even when a lookup overlaps. The bridge keeps an independent navigation guard per tab and refuses new browser requests after an access restriction.
 
 ### Use the service
 
@@ -87,7 +82,7 @@ docker compose exec -T flyaway python -m flyaway.cli get /provider
 
 ### Use n8n
 
-- **Current installation:** open [FlyAway — daily flight monitoring](http://127.0.0.1:5678/workflow/FlyAwayDaily2027) and use **Execute workflow**. The manual trigger uses at most two provider requests. Open the **Local Report** output or the saved execution to read the report.
+- **Current installation:** open [FlyAway — daily flight monitoring](http://127.0.0.1:5678/workflow/FlyAwayDaily2027) and use **Execute workflow** to run both January profiles on demand, with the same scope as the daily trigger. Open either profile's **Local Report** node or the saved execution to read its report.
 - **Fresh import:** import [`n8n/flyaway.json`](n8n/flyaway.json) with **Import from File**, or use the following CLI commands once after checking that `FlyAwayDaily2027` is unused:
 
   ```sh
@@ -97,8 +92,8 @@ docker compose exec -T flyaway python -m flyaway.cli get /provider
   docker exec -e N8N_RUNNERS_BROKER_PORT=5681 n8n n8n execute --id=FlyAwayDaily2027 --rawOutput
   ```
 
-  The alternate broker port is for the CLI process only; it lets the execution test run alongside the existing n8n server. Use the UI's **Publish** (or **Activate** on older n8n) after a live fare test succeeds. **Unpublish** to stop scheduled runs. The Schedule Trigger and workflow settings own the actual cron and time zone; edit those on the imported workflow when changing the schedule. For fresh imports, `python scripts/build_workflow.py` builds the JSON from `default_schedule` in the configuration.
-- **Notifications:** `local` works immediately without credentials. For SMTP, set the profile's notification `channel` to `email`, add `email_from` and `email_to`, and restart FlyAway. Select your SMTP credential in **Send Email (configure SMTP)** in n8n. Keep the password in the n8n credential store. The email branch claims a summary/alerts once before sending and records the result; it doesn't automatically retry a failed or ambiguous send, which could duplicate a delivered message. The report remains available locally.
+  The alternate broker port is for the CLI process only; it lets the CLI run alongside the existing n8n server. Use the UI's **Publish** (or **Activate** on older n8n) to enable the schedule, and **Unpublish** to stop scheduled runs. When changing the schedule, edit `default_schedule` in the configuration, restart FlyAway, then run `python scripts/build_workflow.py`, import and re-publish. With `catch_up: true`, the cron has one daily start time; FlyAway checks each profile against the current calendar day in the configured time zone before queuing it.
+- **Notifications:** `local` works immediately without credentials. For SMTP, set the profile's notification `channel` to `email`, add `email_from` and `email_to`, and restart FlyAway. Regenerate and import the workflow, then select your SMTP credential in the profile's **Send Email (configure SMTP)** node before publishing. The email branch claims a summary or alert once before sending and records the result. The report remains available locally.
 
 ## Profiles and coverage
 

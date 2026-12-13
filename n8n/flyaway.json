@@ -18,14 +18,18 @@
             {
               "field": "cronExpression",
               "expression": "0 8 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "5,20,35,50 8-23 * * *"
             }
           ]
         }
       }
     },
     {
-      "id": "5ffe14bf-6d32-55a5-8b28-d2c47df1ae63",
-      "name": "Manual Test",
+      "id": "548d4d8d-7645-5f3a-aa32-ec3976f14516",
+      "name": "Manual Search",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
@@ -40,7 +44,7 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        1480,
+        2860,
         520
       ],
       "parameters": {
@@ -48,8 +52,8 @@
       }
     },
     {
-      "id": "e4ec2a29-78e3-5c3d-a0de-27584b9387bc",
-      "name": "Load Search Profile",
+      "id": "36d19268-075d-57db-8af4-3fa1c4dbbaea",
+      "name": "Load Search Profile · january-core",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -57,7 +61,7 @@
         100
       ],
       "parameters": {
-        "url": "http://flyaway:8000/profiles/default",
+        "url": "http://flyaway:8000/profiles/january-core",
         "options": {
           "timeout": 15000
         }
@@ -65,8 +69,8 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "aef6e96e-8dff-538e-845f-ed5c01b3bab1",
-      "name": "Start Search",
+      "id": "f3b42469-1a06-52b0-85a3-c11d7b5aa9ab",
+      "name": "Start Search · january-core",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -74,20 +78,20 @@
         100
       ],
       "parameters": {
-        "url": "http://flyaway:8000/jobs",
+        "url": "={{ $('Daily Schedule').isExecuted ? 'http://flyaway:8000/jobs/daily' : 'http://flyaway:8000/jobs' }}",
         "options": {
           "timeout": 15000
         },
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({profile: $json.id, source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual', ...($('Daily Schedule').isExecuted ? {} : {max_requests: 2})}) }}"
+        "jsonBody": "={{ JSON.stringify({profile: $json.id}) }}"
       },
       "onError": "continueErrorOutput"
     },
     {
-      "id": "324aa184-7dfd-5062-8931-ebdf65ac664a",
-      "name": "Poll Status",
+      "id": "98b70847-89e0-5f26-a00d-54da5ce004e2",
+      "name": "Poll Status · january-core",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -95,7 +99,7 @@
         100
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}",
+        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-core').first().json.id }}",
         "options": {
           "timeout": 15000
         }
@@ -103,8 +107,8 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "bd745dd5-ff9b-51db-82e7-c73843866a02",
-      "name": "Job Still Running?",
+      "id": "db72ce74-abf9-5aaf-b901-4ec238815c10",
+      "name": "Job Still Running? · january-core",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -121,7 +125,7 @@
           },
           "conditions": [
             {
-              "id": "d4b7e119-919c-5f26-bdb3-b853911ab72b",
+              "id": "de08a2c1-1acf-529a-a643-bcf87e80dd71",
               "leftValue": "={{ ['queued', 'running'].includes($json.state) }}",
               "rightValue": "",
               "operator": {
@@ -137,8 +141,8 @@
       }
     },
     {
-      "id": "1ececd7b-f16f-5f5b-b26d-9e9fd1a05c41",
-      "name": "Wait 10 Seconds",
+      "id": "cf68ee60-1c71-5104-93cc-c5d551d26f3b",
+      "name": "Wait 10 Seconds · january-core",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
@@ -150,11 +154,11 @@
         "amount": 10,
         "unit": "seconds"
       },
-      "webhookId": "656d84e6-a935-5982-a70f-ab8999116690"
+      "webhookId": "96c3ecb0-5a1e-587c-bef8-e76ded842df1"
     },
     {
-      "id": "3688c793-b421-5070-92cc-3aa7e4d2c251",
-      "name": "Retrieve Report",
+      "id": "6d45f17e-c79c-589b-b075-2bd74f2fe943",
+      "name": "Retrieve Report · january-core",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -162,7 +166,7 @@
         100
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/result",
+        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-core').first().json.id }}/result",
         "options": {
           "timeout": 15000
         }
@@ -170,8 +174,8 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "f6d9e75f-8359-58a3-bae8-5ae07e2e187f",
-      "name": "Evaluate Notifications and Format Report",
+      "id": "63450267-aaea-5fca-991a-1203e2798459",
+      "name": "Format Report · january-core",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -184,79 +188,24 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "fe38a1f5-121d-5592-94f9-0a766c496dc1",
-      "name": "Email Configured and Due?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1540,
-        100
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "111a2072-db1c-59e3-bd8b-9d1f6a2fefda",
-              "leftValue": "={{ $json.email === true }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "d6f35b79-21d8-58d8-9ffe-ec4cf3294268",
-      "name": "Local Report",
+      "id": "2572cea6-e014-5729-ad1e-e3e48596832a",
+      "name": "Local Report · january-core",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1780,
-        300
+        2660,
+        280
       ],
       "parameters": {}
     },
     {
-      "id": "4cdb7226-b271-56f7-af67-daa72d78bed4",
-      "name": "Claim Email Once",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1780,
-        -20
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/claim",
-        "options": {
-          "timeout": 15000
-        },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ '{}' }}"
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "961af2f8-11a6-55c4-9373-df969ac5f42e",
-      "name": "Email Claimed?",
+      "id": "320ba191-9050-59e5-82eb-6b9a9f935cda",
+      "name": "Search to Follow? · january-core",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2000,
-        -20
+        660,
+        0
       ],
       "parameters": {
         "conditions": {
@@ -268,8 +217,8 @@
           },
           "conditions": [
             {
-              "id": "31901e32-7c06-58f2-a628-2306cb20045f",
-              "leftValue": "={{ $json.ids.length > 0 }}",
+              "id": "7cf89cd2-79ed-55d8-ab96-913e102fc09a",
+              "leftValue": "={{ $json.created || (!$('Daily Schedule').isExecuted && typeof $json.id === 'string') }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -284,88 +233,193 @@
       }
     },
     {
-      "id": "c41a7c88-c073-50ce-b2ca-d6f8d7dacfa7",
-      "name": "Send Email (configure SMTP)",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "id": "8d439202-c0ee-5b91-82b5-86d5bf051724",
+      "name": "Load Search Profile · january-expansion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
-        2220,
-        -120
+        220,
+        720
       ],
       "parameters": {
-        "fromEmail": "={{ $('Load Search Profile').first().json.profile.notifications.email_from }}",
-        "toEmail": "={{ $('Load Search Profile').first().json.profile.notifications.email_to }}",
-        "subject": "={{ $('Evaluate Notifications and Format Report').first().json.subject }}",
-        "emailFormat": "text",
-        "text": "={{ $json.text }}",
+        "url": "http://flyaway:8000/profiles/january-expansion",
         "options": {
-          "appendAttribution": false
+          "timeout": 15000
         }
       },
       "onError": "continueErrorOutput"
     },
     {
-      "id": "5823465b-01c0-593d-896c-60475dd51c1c",
-      "name": "Record Delivery",
+      "id": "3815153e-f53f-54cf-81bc-ab665a985f75",
+      "name": "Start Search · january-expansion",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2440,
-        -220
+        440,
+        720
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/outcome",
+        "url": "={{ $('Daily Schedule').isExecuted ? 'http://flyaway:8000/jobs/daily' : 'http://flyaway:8000/jobs' }}",
         "options": {
           "timeout": 15000
         },
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ids: $('Claim Email Once').first().json.ids, status: 'delivered'}) }}"
+        "jsonBody": "={{ JSON.stringify({profile: $json.id}) }}"
       },
       "onError": "continueErrorOutput"
     },
     {
-      "id": "d5889f99-5f08-597e-a50a-e0efbc26fd6c",
-      "name": "Record Email Error",
+      "id": "cddbeeab-2469-5e8c-999b-d275c94f0cbc",
+      "name": "Poll Status · january-expansion",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2440,
-        -20
+        660,
+        720
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/outcome",
+        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-expansion').first().json.id }}",
         "options": {
           "timeout": 15000
-        },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ids: $('Claim Email Once').first().json.ids, status: 'failed'}) }}"
+        }
       },
       "onError": "continueErrorOutput"
     },
     {
-      "id": "443b44d9-4851-53c7-a691-f188631c74a3",
-      "name": "Email Delivery Failed",
-      "type": "n8n-nodes-base.stopAndError",
+      "id": "c69bb164-adf5-55c2-a62c-2d36859fed5c",
+      "name": "Job Still Running? · january-expansion",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        720
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "355950f6-2697-5fe8-b3f6-a941ca4871f9",
+              "leftValue": "={{ ['queued', 'running'].includes($json.state) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c039483b-e057-54ad-b380-ad18f8090e0e",
+      "name": "Wait 10 Seconds · january-expansion",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        440
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "webhookId": "0590ebe3-6d9d-555a-bdbf-dbb51bf55178"
+    },
+    {
+      "id": "54189b92-8351-5426-86a1-7d4d7af40638",
+      "name": "Retrieve Report · january-expansion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        720
+      ],
+      "parameters": {
+        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-expansion').first().json.id }}/result",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "aead1a66-b83c-5470-be8a-5ea7d99ce32a",
+      "name": "Format Report · january-expansion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        720
+      ],
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst notificationTypes = result.notifications.map(item => item.kind);\nconst priority = notificationTypes.includes('verified_alert') ? 'Confirmed price alert'\n  : notificationTypes.includes('summary') ? 'Daily summary' : 'Search report';\nreturn [{json: {\n  id: result.id, status: result.status, reason: result.reason,\n  subject: `FlyAway ${priority.toLowerCase()} · ${result.profile}`,\n  text: `${priority}\\n\\n${result.text}`,\n  coverage: result.coverage, notifications: result.notifications,\n  email: result.notifications.some(item => item.channel === 'email')\n}}];"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "8da4de5e-c600-5c56-bb74-381f1866c24c",
+      "name": "Local Report · january-expansion",
+      "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
         2660,
-        -20
+        900
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "16c60e01-8fa4-5028-a285-87692f1339ac",
+      "name": "Search to Follow? · january-expansion",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        620
       ],
       "parameters": {
-        "errorMessage": "FlyAway SMTP delivery failed; see the Send Email node output."
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6aab5f97-4941-558f-b966-5b8f90a0e518",
+              "leftValue": "={{ $json.created || (!$('Daily Schedule').isExecuted && typeof $json.id === 'string') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     }
   ],
   "connections": {
-    "Load Search Profile": {
+    "Load Search Profile · january-core": {
       "main": [
         [
           {
-            "node": "Start Search",
+            "node": "Start Search · january-core",
             "type": "main",
             "index": 0
           }
@@ -379,11 +433,11 @@
         ]
       ]
     },
-    "Start Search": {
+    "Start Search · january-core": {
       "main": [
         [
           {
-            "node": "Poll Status",
+            "node": "Search to Follow? · january-core",
             "type": "main",
             "index": 0
           }
@@ -397,11 +451,11 @@
         ]
       ]
     },
-    "Poll Status": {
+    "Poll Status · january-core": {
       "main": [
         [
           {
-            "node": "Job Still Running?",
+            "node": "Job Still Running? · january-core",
             "type": "main",
             "index": 0
           }
@@ -415,11 +469,11 @@
         ]
       ]
     },
-    "Retrieve Report": {
+    "Retrieve Report · january-core": {
       "main": [
         [
           {
-            "node": "Evaluate Notifications and Format Report",
+            "node": "Format Report · january-core",
             "type": "main",
             "index": 0
           }
@@ -433,65 +487,58 @@
         ]
       ]
     },
-    "Evaluate Notifications and Format Report": {
+    "Job Still Running? · january-core": {
       "main": [
         [
           {
-            "node": "Email Configured and Due?",
+            "node": "Wait 10 Seconds · january-core",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Workflow Error",
+            "node": "Retrieve Report · january-core",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Claim Email Once": {
+    "Wait 10 Seconds · january-core": {
       "main": [
         [
           {
-            "node": "Email Claimed?",
+            "node": "Poll Status · january-core",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search to Follow? · january-core": {
+      "main": [
+        [
+          {
+            "node": "Poll Status · january-core",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Workflow Error",
+            "node": "Local Report · january-core",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Record Delivery": {
+    "Format Report · january-core": {
       "main": [
         [
           {
-            "node": "Local Report",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Email Error": {
-      "main": [
-        [
-          {
-            "node": "Email Delivery Failed",
+            "node": "Local Report · january-core",
             "type": "main",
             "index": 0
           }
@@ -509,101 +556,166 @@
       "main": [
         [
           {
-            "node": "Load Search Profile",
+            "node": "Load Search Profile · january-core",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Manual Test": {
+    "Manual Search": {
       "main": [
         [
           {
-            "node": "Load Search Profile",
+            "node": "Load Search Profile · january-core",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Job Still Running?": {
+    "Load Search Profile · january-expansion": {
       "main": [
         [
           {
-            "node": "Wait 10 Seconds",
+            "node": "Start Search · january-expansion",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Retrieve Report",
+            "node": "Workflow Error",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait 10 Seconds": {
+    "Start Search · january-expansion": {
       "main": [
         [
           {
-            "node": "Poll Status",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Email Configured and Due?": {
-      "main": [
-        [
-          {
-            "node": "Claim Email Once",
+            "node": "Search to Follow? · january-expansion",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Local Report",
+            "node": "Workflow Error",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Email Claimed?": {
+    "Poll Status · january-expansion": {
       "main": [
         [
           {
-            "node": "Send Email (configure SMTP)",
+            "node": "Job Still Running? · january-expansion",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Local Report",
+            "node": "Workflow Error",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Send Email (configure SMTP)": {
+    "Retrieve Report · january-expansion": {
       "main": [
         [
           {
-            "node": "Record Delivery",
+            "node": "Format Report · january-expansion",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Record Email Error",
+            "node": "Workflow Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job Still Running? · january-expansion": {
+      "main": [
+        [
+          {
+            "node": "Wait 10 Seconds · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retrieve Report · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10 Seconds · january-expansion": {
+      "main": [
+        [
+          {
+            "node": "Poll Status · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search to Follow? · january-expansion": {
+      "main": [
+        [
+          {
+            "node": "Poll Status · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Local Report · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Report · january-expansion": {
+      "main": [
+        [
+          {
+            "node": "Local Report · january-expansion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Workflow Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local Report · january-core": {
+      "main": [
+        [
+          {
+            "node": "Load Search Profile · january-expansion",
             "type": "main",
             "index": 0
           }

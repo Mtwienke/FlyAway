@@ -1,6 +1,6 @@
 {
   "default_profile": "china-germany",
-  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai"},
+  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai", "catch_up": true},
   "retention": {"raw_days": 14, "history_days": 365},
   "profiles": {
     "china-germany": {

@@ -20,6 +20,18 @@ def stamp() -> str:
     return utcnow().isoformat()
 
 
+def same_search_scope(previous: dict, current: dict) -> bool:
+    if "targets" in previous or "retry_of" in previous:
+        return False
+    earlier, later = previous["profile"], current["profile"]
+    query_fields = ("date_from", "date_through", "trip", "adults", "cabin", "currency", "language")
+    return (
+        previous["origins"] == current["origins"] and previous["destinations"] == current["destinations"]
+        and all(earlier[key] == later[key] for key in query_fields)
+        and earlier["search"]["max_requests"] >= later["search"]["max_requests"]
+    )
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = path
@@ -86,7 +98,9 @@ class Store:
             conn.execute("UPDATE queries SET last_price=NULL WHERE last_success<? AND last_price IS NOT NULL", (history_cutoff,))
             conn.execute("DELETE FROM itineraries WHERE id NOT IN (SELECT itinerary FROM observations)")
 
-    def start_job(self, profile: str, provider: str, snapshot: dict, source: str) -> tuple[str, bool, str | None]:
+    def start_job(
+        self, profile: str, provider: str, snapshot: dict, source: str, *, daily_since: datetime | None = None,
+    ) -> tuple[str, bool, str | None]:
         now = utcnow()
         settings = snapshot["profile"]["search"]
         with self.connect(write=True) as conn:
@@ -97,7 +111,21 @@ class Store:
                 ).fetchone()
                 if active:
                     return active["id"], False, "existing_job"
-            if source == "schedule":
+            if daily_since is not None:
+                recent = conn.execute(
+                    """SELECT j.id, j.snapshot FROM jobs j
+                       WHERE j.profile=? AND j.provider=? AND j.created_at>=?
+                         AND (j.state IN ('queued','running','completed') OR EXISTS (
+                             SELECT 1 FROM attempts a WHERE a.job=j.id
+                               AND a.kind='discovery' AND a.request_sent IS NOT 0
+                         ))
+                       ORDER BY j.created_at DESC""",
+                    (profile, provider, daily_since.astimezone(UTC).isoformat()),
+                )
+                for previous in recent:
+                    if same_search_scope(json.loads(previous["snapshot"]), snapshot):
+                        return previous["id"], False, "already_ran_today"
+            elif source == "schedule":
                 cutoff = now - timedelta(hours=settings["minimum_scheduled_interval_hours"])
                 recent = conn.execute(
                     "SELECT id FROM jobs WHERE profile=? AND source='schedule' AND created_at>=? "

@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager, suppress
-from datetime import date
+from datetime import date, datetime
 from itertools import islice
 from pathlib import Path
 from typing import Annotated, Literal
@@ -30,6 +30,10 @@ class JobRequest(BaseModel):
     source: Literal["manual", "schedule"] = "manual"
     max_requests: int | None = Field(default=None, ge=1, le=200)
     mode: Literal["prioritized", "comprehensive"] | None = None
+
+
+class DailyJobRequest(BaseModel, extra="forbid"):
+    profile: str
 
 
 class SearchTarget(BaseModel, frozen=True, extra="forbid"):
@@ -123,9 +127,11 @@ def create_app(
             "as_of": utcnow().astimezone(ZoneInfo(profile.departure_timezone)).date().isoformat(),
         }
 
-    def enqueue(profile_id: str, snapshot: dict, source: str):
+    def enqueue(profile_id: str, snapshot: dict, source: str, *, daily_since: datetime | None = None):
         store.prune(app.state.config.retention)
-        job_id, created, reuse_reason = store.start_job(profile_id, provider.identifier, snapshot, source)
+        job_id, created, reuse_reason = store.start_job(
+            profile_id, provider.identifier, snapshot, source, daily_since=daily_since,
+        )
         app.state.wake.set()
         return {"id": job_id, "created": created, "reuse_reason": reuse_reason}
 
@@ -139,6 +145,25 @@ def create_app(
         if request.mode is not None:
             settings["mode"] = request.mode
         return enqueue(profile_id, snapshot, request.source)
+
+    @app.post("/jobs/daily", status_code=202)
+    async def start_daily_job(request: DailyJobRequest):
+        profile_id, profile = find_profile(request.profile)
+        schedule = app.state.config.default_schedule
+        if not schedule.catch_up:
+            raise HTTPException(409, "Daily catch-up is not enabled")
+        daily_time = schedule.daily_time
+        assert daily_time is not None
+        local_now = utcnow().astimezone(ZoneInfo(schedule.timezone))
+        snapshot = job_snapshot(profile)
+        if local_now.time() < daily_time:
+            return {"id": None, "created": False, "reuse_reason": "not_due"}
+        if date.fromisoformat(snapshot["as_of"]) > profile.date_through:
+            return {"id": None, "created": False, "reuse_reason": "expired"}
+        if store.pause(provider.identifier) is not None:
+            return {"id": None, "created": False, "reuse_reason": "provider_paused"}
+        midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return enqueue(profile_id, snapshot, "schedule", daily_since=midnight)
 
     @app.post("/jobs/targeted", status_code=202)
     async def start_targeted_job(request: TargetedJobRequest):

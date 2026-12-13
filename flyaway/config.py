@@ -1,6 +1,6 @@
 import csv
 import re
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
@@ -148,6 +148,15 @@ class Profile(Settings):
 class Schedule(Settings):
     cron: str = Field(pattern=r"^\S+( \S+){4}$")
     timezone: str
+    catch_up: bool = False
+
+    @property
+    def daily_time(self) -> time | None:
+        minute, hour, *days = self.cron.split()
+        if days == ["*", "*", "*"] and minute.isdecimal() and hour.isdecimal():
+            if int(minute) < 60 and int(hour) < 24:
+                return time(hour=int(hour), minute=int(minute))
+        return None
 
     @model_validator(mode="after")
     def validate_timezone(self) -> "Schedule":
@@ -155,6 +164,8 @@ class Schedule(Settings):
             ZoneInfo(self.timezone)
         except (KeyError, ValueError) as error:
             raise ValueError(f"unknown IANA time zone {self.timezone}") from error
+        if self.catch_up and self.daily_time is None:
+            raise ValueError("catch_up requires a daily schedule with one hour and minute, such as '0 8 * * *'")
         return self
 
 
