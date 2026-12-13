@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .config import Profile
 from .models import Money, Offer, Query, Verification, digest, parse_money
-from .search import assess, departure_days
+from .search import assess, departure_days, windows
 from .store import Store, utcnow
 
 SUCCESS = {"results", "empty"}
@@ -41,7 +41,7 @@ def coverage(store: Store, job: sqlite3.Row) -> tuple[dict, list[dict]]:
     errors = Counter((row["state"], row["error"]) for row in rows if row["error"])
     targets = job_targets(job)
     days = len(departure_days(profile, today))
-    planned = len(origins) * len(destinations) * days
+    planned = planned_count(job)
     if targets is not None:
         origins = {query.origin for query in targets}
         destinations = {query.destination for query in targets}
@@ -70,27 +70,34 @@ def offer_rows(store: Store, job: sqlite3.Row, profile: Profile) -> tuple[list[d
     with store.connect() as conn:
         rows = conn.execute(
             """SELECT o.*, a.query, a.state, i.discovered_at, i.stable, v.checked_at, v.outcome,
+                s.physical_key,s.fare_key,s.event,s.market,s.mode,
                 (SELECT old.base_minor FROM observations old JOIN attempts previous ON previous.id=old.attempt
                  WHERE previous.query=a.query AND previous.job<>a.job AND previous.kind='discovery'
                  AND previous.state='results' AND old.itinerary=o.itinerary AND old.currency=o.currency
                  AND old.retrieved_at<o.retrieved_at AND old.base_minor IS NOT NULL
                  AND json_extract(old.data,'$.indicative')=0
+                 AND (SELECT fare_key FROM observation_sources WHERE observation=old.id)=s.fare_key
                  ORDER BY old.retrieved_at DESC, old.base_minor ASC LIMIT 1) AS previous_price
                FROM observations o JOIN attempts a ON a.id=o.attempt
-               JOIN itineraries i ON i.id=o.itinerary LEFT JOIN verifications v ON v.discovery=o.id
+                JOIN itineraries i ON i.id=o.itinerary LEFT JOIN verifications v ON v.discovery=o.id
+                JOIN observation_sources s ON s.observation=o.id
                WHERE a.job=? AND a.kind='discovery' ORDER BY o.id""", (job["id"],),
         ).fetchall()
     as_of = datetime.fromisoformat(job["finished_at"]) if job["finished_at"] else utcnow()
     cutoff = as_of - timedelta(hours=profile.search.freshness_hours)
-    unique: dict[str, dict[str, Any]] = {}
+    unique: dict[tuple, dict[str, Any]] = {}
     for row in rows:
         offer = Offer.model_validate_json(row["data"])
-        recent = datetime.fromisoformat(row["retrieved_at"]) >= cutoff
+        recent = datetime.fromisoformat(row["retrieved_at"]) >= cutoff and (
+            offer.expires_at is None or as_of < offer.expires_at)
         assessment = assess(offer, profile, recheck=row["outcome"], recent=recent, result_state=row["state"])
         base = offer.base_price if offer.base_price and offer.base_price.currency == profile.currency else None
         total = offer.total_price if offer.total_price and offer.total_price.currency == profile.currency else None
         position = parse_money(profile.positioning_costs.get(offer.origin), profile.currency)
         item = {
+            "physical_key": row["physical_key"], "fare_key": row["fare_key"], "event": row["event"],
+            "mode": row["mode"], "markets": [row["market"]] if row["market"] else [],
+            "expired": bool(offer.expires_at and offer.expires_at <= as_of),
             "itinerary_id": row["itinerary"], "stable_identity": bool(row["stable"]), "offer": offer.model_dump(mode="json"),
             "observation_id": row["id"], "raw_attempt_id": row["attempt"], "query_id": row["query"],
             "provider": job["provider"], "job_id": job["id"], "first_discovered_at": row["discovered_at"],
@@ -104,21 +111,59 @@ def offer_rows(store: Store, job: sqlite3.Row, profile: Profile) -> tuple[list[d
                 and row["state"] == "results"
             ) else None,
         }
-        existing = unique.get(row["itinerary"])
+        key = (row["fare_key"] or row["itinerary"], item["base_minor"], item["total_minor"])
+        existing = unique.get(key)
+        if existing:
+            existing["markets"] = item["markets"] = sorted(set(existing["markets"] + item["markets"]))
         if existing is None or rank(item, profile) < rank(existing, profile):
-            unique[row["itinerary"]] = item
+            unique[key] = item
     return sorted(unique.values(), key=lambda item: rank(item, profile)), len(rows)
 
 
 def rank(item: dict, profile: Profile) -> tuple:
     position = item["positioning_minor"]
     fare = item["total_minor"] if item["total_minor"] is not None else item["base_minor"]
+    prefs = profile.preferences
+    def outside(field, hours):
+        value = item["offer"].get(field)
+        return bool(hours and (not value or datetime.fromisoformat(value).hour not in hours))
+
     return (
+        item["expired"], bool(item["failed"]),
         item["verification"] != Verification.VERIFIED, item["verification"] == Verification.INDICATIVE,
+        outside("departure", prefs.preferred_departure_hours), outside("arrival", prefs.preferred_arrival_hours),
         fare is None, (fare or 0) + (position or 0), fare or 0,
         item["offer"]["origin"] not in profile.preferred_origins,
         item["offer"]["origin"] not in profile.nearby_origins,
     )
+
+
+def planned_count(job):
+    targets = job_targets(job)
+    if targets is not None:
+        return len(targets)
+    profile, origins, destinations, today = job_scope(job)
+    variants = json.loads(job["snapshot"]).get("variants") or [{}]
+    return len(origins) * len(destinations) * sum(
+        1 for v in variants for _ in windows(profile, today, v.get("monthly", False))
+    )
+
+
+def pareto(items):
+    """Keep incomparable products and levels of evidence on separate frontiers."""
+    groups = {}
+    for item in items:
+        offer = item["offer"]
+        total = item["total_minor"] is not None
+        point = (item["total_minor"] if total else item["base_minor"], offer["duration_minutes"], offer["stops"])
+        if item["failed"] or item["expired"] or None in point:
+            continue
+        group = groups.setdefault((total, item["verification"]), [])
+        if any(p != point and all(a <= b for a, b in zip(p, point)) for p, _ in group):
+            continue
+        group[:] = [(p, oid) for p, oid in group if p == point or not all(a <= b for a, b in zip(point, p))]
+        group.append((point, item["observation_id"]))
+    return [oid for group in groups.values() for _, oid in group]
 
 
 def _describe(item: dict, currency: str) -> str:
@@ -146,7 +191,9 @@ def _describe(item: dict, currency: str) -> str:
         direction = "up" if item["base_change_minor"] > 0 else "down"
         lines.append(f"  Displayed fare {direction} {amount} versus previous comparable observation")
     if offer.search_url:
-        lines.append(f"  Reproduce Google Flights search: {offer.search_url}")
+        lines.append(f"  Reproduce search: {offer.search_url}")
+    if offer.indicative:
+        lines.append(f"  {item['provider']} · cached price, may change · {item['event']} · {', '.join(item['markets'])}")
     return "\n".join(lines)
 
 
@@ -158,13 +205,12 @@ def results(store: Store, job: sqlite3.Row) -> dict:
     offers, returned = offer_rows(store, job, profile)
     verified = [offer for offer in offers if offer["verification"] == Verification.VERIFIED]
     promising = [offer for offer in offers if offer["promising"] and offer["verification"] != Verification.INDICATIVE]
-    alternatives = sorted(
-        (offer for offer in offers if offer["verification"] != Verification.VERIFIED and
-         (not offer["promising"] or offer["verification"] == Verification.INDICATIVE)),
-        key=lambda item: (item["base_minor"] is None, item["base_minor"] or 0),
-    )
+    alternatives = [offer for offer in offers if not offer["expired"] and
+                    offer["verification"] != Verification.VERIFIED and
+                    (not offer["promising"] or offer["verification"] == Verification.INDICATIVE)]
     counts.update(
-        returned_itineraries=returned, unique_itineraries=len(offers), verified_offers=len(verified),
+        returned_itineraries=returned, unique_itineraries=len({i["itinerary_id"] for i in offers}),
+        unique_offers=len(offers), verified_offers=len(verified),
         base_below_budget=sum(item["base_below_budget"] for item in offers), promising_offers=len(promising),
     )
     top = profile.notifications.max_report_offers
@@ -202,6 +248,8 @@ def results(store: Store, job: sqlite3.Row) -> dict:
     if errors:
         lines.append("Provider errors: " + "; ".join(f"{item['message']} × {item['count']}" for item in errors))
     result = {
+        "provider": job["provider"], "pareto_observations": pareto(offers),
+        "awaiting_verification": [o["observation_id"] for o in offers if o["promising"] and not o["expired"]],
         "id": job["id"], "profile": job["profile"], "status": job["state"], "reason": job["reason"],
         "as_of": job["finished_at"], "coverage": counts, "errors": errors,
         "best_verified": verified[0] if verified else None, "promising": promising[:top],

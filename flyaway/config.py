@@ -64,6 +64,65 @@ class BaggageRequirement(Settings):
         return self
 
 
+class Limits(Settings):
+    per_second: int | None = Field(None, ge=1)
+    per_minute: int | None = Field(None, ge=1)
+    per_day: int | None = Field(None, ge=0)
+    per_month: int | None = Field(None, ge=0)
+    max_concurrent: int = Field(5, ge=1, le=5)
+    timeout_seconds: float = Field(120, gt=0, le=120)
+    retries: int = Field(3, ge=0, le=3)
+    backoff_seconds: float = Field(0, ge=0)
+    jitter_seconds: float = Field(1, ge=0)
+    circuit_failures: int = Field(5, ge=0, le=100)
+    cooldown_seconds: int = Field(300, ge=1)
+    ttl_seconds: int = Field(0, ge=0)
+    min_refresh_seconds: int = Field(0, ge=0)
+    max_refresh_seconds: int = Field(259200, gt=0)
+    # All spending in EUR millionths. Positive charges require explicit budgets.
+    cost_micros: int = Field(0, ge=0)
+    daily_micros: int = Field(0, ge=0)
+    monthly_micros: int = Field(0, ge=0)
+
+    @model_validator(mode="after")
+    def check_refresh(self):
+        if max(self.ttl_seconds, self.min_refresh_seconds) > self.max_refresh_seconds:
+            raise ValueError("Cache and minimum refresh cannot exceed maximum refresh")
+        return self
+
+
+class ProviderConfig(Settings):
+    enabled: bool = False
+    limits: Limits = Field(default_factory=Limits)
+    options: dict = {}
+
+
+class Optimization(Settings):
+    strategy: Literal["current", "uniform", "adaptive", "shadow"] = "current"
+    seed: int = 17
+    exploit: float = Field(0.60, ge=0, le=1)
+    explore: float = Field(0.25, ge=0, le=1)
+    weights: dict[str, Annotated[float, Field(ge=0, le=100)]] = {}
+    verify_cached: bool = False
+
+    @model_validator(mode="after")
+    def check_shares(self):
+        if self.exploit + self.explore > 1:
+            raise ValueError("Exploitation and exploration exceed budget")
+        return self
+
+
+class Preferences(Settings):
+    max_stops: int | None = Field(None, ge=0)
+    max_layover: int | None = Field(None, ge=0)
+    min_connection: int | None = Field(None, ge=0)
+    allow_self_transfer: bool = True
+    allow_airport_change: bool = True
+    exclude_airports: list[Code] = []
+    preferred_departure_hours: list[Annotated[int, Field(ge=0, le=23)]] = []
+    preferred_arrival_hours: list[Annotated[int, Field(ge=0, le=23)]] = []
+
+
 class SearchSettings(Settings):
     mode: Literal["prioritized", "comprehensive"] = "prioritized"
     max_requests: int = Field(12, ge=1, le=200)
@@ -80,6 +139,7 @@ class SearchSettings(Settings):
     minimum_scheduled_interval_hours: int = Field(20, ge=0, le=744)
     freshness_hours: int = Field(6, ge=1, le=24)
     allow_overlap: bool = False
+    optimization: Optimization = Field(default_factory=Optimization)
 
 
 class Notifications(Settings):
@@ -104,7 +164,13 @@ class Notifications(Settings):
 
 class Profile(Settings):
     description: str
-    trip: Literal["one-way"] = "one-way"
+    providers: list[str] = []
+    trip: Literal["one-way", "round-trip"] = "one-way"
+    return_from: date | None = None
+    return_through: date | None = None
+    children: int = Field(0, ge=0, le=8)
+    infants: int = Field(0, ge=0, le=9)
+    preferences: Preferences = Field(default_factory=Preferences)
     adults: int = Field(1, ge=1, le=9)
     cabin: Literal["economy", "premium-economy", "business", "first"] = "economy"
     currency: Code
@@ -127,6 +193,19 @@ class Profile(Settings):
 
     @model_validator(mode="after")
     def validate_profile(self) -> "Profile":
+        if len(set(self.providers)) != len(self.providers):
+            raise ValueError("Duplicate provider")
+        if self.adults + self.children > 9 or self.infants > self.adults:
+            raise ValueError("Invalid passenger mix")
+        if self.trip == "round-trip":
+            if not self.return_from or not self.return_through or not (
+                self.date_from <= self.return_from <= self.return_through
+                and self.date_through <= self.return_through
+                and (self.return_through - self.return_from).days <= 365
+            ):
+                raise ValueError("Require a chronological return window")
+        elif self.return_from or self.return_through:
+            raise ValueError("Unexpected one-way return dates")
         if not 0 <= (self.date_through - self.date_from).days <= 365:
             raise ValueError("require chronological departure window of at most 366 days")
         try:
@@ -179,6 +258,7 @@ class Configuration(Settings):
     default_schedule: Schedule
     retention: Retention = Field(default_factory=Retention)
     profiles: dict[str, Profile]
+    providers: dict[str, ProviderConfig] = {}
 
 
 def load_config(directory: Path) -> tuple[Configuration, dict[str, Airport]]:

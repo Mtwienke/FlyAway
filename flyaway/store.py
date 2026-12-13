@@ -8,6 +8,8 @@ from typing import Iterator
 from uuid import uuid4
 
 from .config import Airport, Configuration, Profile, Retention
+from .matching import record_source
+from .migrate import initialize
 from .models import Offer, Query, SearchResponse, digest
 from .search import Progress, assess
 
@@ -53,19 +55,9 @@ class Store:
             conn.close()
 
     def initialize(self, config: Configuration, airports: dict[str, Airport]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        initialize(self.path)
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
-            version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                schema = Path(__file__).with_name("schema.sql").read_text()
-                conn.executescript(f"BEGIN IMMEDIATE;\n{schema}\nCOMMIT;")
-                version = 1
-            if version == 1:
-                migration = Path(__file__).with_name("schema_002.sql").read_text()
-                conn.executescript(f"BEGIN IMMEDIATE;\n{migration}\nCOMMIT;")
-            elif version != 2:
-                raise RuntimeError(f"unsupported SQLite schema version {version}")
             conn.executemany(
                 "INSERT INTO airports VALUES (?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data",
                 [(code, airport.model_dump_json()) for code, airport in airports.items()],
@@ -94,9 +86,10 @@ class Store:
         with self.connect(write=True) as conn:
             conn.execute("UPDATE attempts SET raw_gzip=NULL WHERE started_at<? AND raw_gzip IS NOT NULL", (raw_cutoff,))
             conn.execute("DELETE FROM notifications WHERE created_at<?", (history_cutoff,))
-            conn.execute("DELETE FROM jobs WHERE finished_at<?", (history_cutoff,))
+            # Deleting jobs cascades through attempts to original observations.
+            conn.execute("DELETE FROM jobs WHERE finished_at<? AND NOT EXISTS "
+                         "(SELECT 1 FROM attempts WHERE job=jobs.id)", (history_cutoff,))
             conn.execute("UPDATE queries SET last_price=NULL WHERE last_success<? AND last_price IS NOT NULL", (history_cutoff,))
-            conn.execute("DELETE FROM itineraries WHERE id NOT IN (SELECT itinerary FROM observations)")
 
     def start_job(
         self, profile: str, provider: str, snapshot: dict, source: str, *, daily_since: datetime | None = None,
@@ -267,6 +260,7 @@ class Store:
                      assess(offer, profile, result_state=result.outcome).verification),
                 ).lastrowid
                 conn.execute("INSERT INTO baggage VALUES (?,?)", (observation, offer.baggage.model_dump_json()))
+                record_source(conn, observation, job["provider"], query, offer, now)
                 observations.append(observation)
         return observations
 

@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from .config import CURRENCY_DIGITS
 
@@ -46,9 +46,18 @@ class Query(BaseModel, frozen=True):
     cabin: str
     currency: str
     language: str
+    children: int = 0
+    infants: int = 0
+    return_day: date | None = None
+    through: date | None = None
+    market: str | None = None
+    direct: bool = False
+    page: int = Field(1, ge=1)
+    method: str | None = None
 
     def key(self, provider: str, profile: str) -> str:
-        return digest([provider, profile, self.model_dump(mode="json")])
+        # Preserve the exact v1/v2 rotation and history keys. Pages share a search.
+        return digest([provider, profile, self.model_dump(mode="json", exclude_defaults=True, exclude={"page"})])
 
 
 class Segment(BaseModel):
@@ -58,6 +67,9 @@ class Segment(BaseModel):
     arrival: datetime | None = None
     airline: str | None = None
     flight_number: str | None = None
+    operating_airline: str | None = None
+    operating_number: str | None = None
+    cabin: str | None = None
     minutes: int | None = None
 
 
@@ -65,6 +77,17 @@ class Layover(BaseModel):
     arrival_airport: str
     departure_airport: str
     minutes: int | None = None
+
+
+class Journey(BaseModel):
+    origin: str
+    destination: str
+    departure: datetime | None = None
+    arrival: datetime | None = None
+    segments: list[Segment] = []
+    layovers: list[Layover] = []
+    stops: int | None = None
+    duration_minutes: int | None = None
 
 
 class FieldState(StrEnum):
@@ -95,6 +118,18 @@ class Offer(BaseModel):
     airlines: list[str] = Field(default_factory=list)
     segments: list[Segment] = Field(default_factory=list)
     layovers: list[Layover] = Field(default_factory=list)
+    onward: list[Journey] = []
+    cabin: str | None = None
+    fare_family: str | None = None
+    self_transfer: bool | None = None
+    airport_change: bool | None = None
+    taxes: Money | None = None
+    fees: Money | None = None
+    normalized_price: Money | None = None
+    observed_at: AwareDatetime | None = None
+    expires_at: AwareDatetime | None = None
+    verified_at: AwareDatetime | None = None
+    metadata: dict = {}
     base_price: Money | None = None
     price_kind: str = "displayed_search_fare"
     quoted_amount: str | None = None
@@ -108,15 +143,17 @@ class Offer(BaseModel):
 
     def identity(self, provider: str) -> str | None:
         """Do not combine ambiguous rows across observations."""
-        if not self.segments or not all(
+        legs = [self.segments, *(leg.segments for leg in self.onward)]
+        if not all(legs) or not all(
             segment.departure is not None and segment.arrival is not None
-            and segment.flight_number and segment.airline for segment in self.segments
+            and segment.flight_number and segment.airline for leg in legs for segment in leg
         ):
             return None
-        return digest([provider, [
+        parts = [[
             [s.origin, s.destination, s.departure.isoformat(), s.arrival.isoformat(), s.airline, s.flight_number]
-            for s in self.segments
-        ]])
+            for s in leg
+        ] for leg in legs]
+        return digest([provider, parts if self.onward else parts[0]])
 
 
 class Outcome(StrEnum):
@@ -144,13 +181,14 @@ class SearchResponse:
     request_sent: bool | None = True
     retryable: bool = False
     retry_after: int | None = None
+    next_page: int | None = None
+    rate_remaining: int | None = None
+    rate_reset: int | None = None
 
 
 class Provider(Protocol):
     identifier: str
 
     def get_provider_capabilities(self) -> dict[str, object]: ...
-
-    def generate_search_link(self, query: Query) -> str: ...
 
     async def search(self, query: Query, timeout: float) -> SearchResponse: ...
