@@ -68,8 +68,8 @@ class SearchSettings(Settings):
     mode: Literal["prioritized", "comprehensive"] = "prioritized"
     max_requests: int = Field(12, ge=1, le=200)
     max_seconds: int = Field(300, ge=1, le=3600)
-    max_concurrent: int = Field(1, ge=1, le=4)
-    min_interval_seconds: float = Field(8, ge=0.5, le=600)
+    max_concurrent: int = Field(1, ge=1, le=5)
+    min_interval_seconds: float = Field(8, ge=0, le=600)
     timeout_seconds: float = Field(20, ge=1, le=120)
     retry_limit: int = Field(1, ge=0, le=3)
     max_consecutive_failures: int = Field(0, ge=0, le=20)

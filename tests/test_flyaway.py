@@ -392,6 +392,36 @@ class StorageTests(unittest.TestCase):
             self.assertIsNotNone(client.get(f"{job_url}/queries").json()["items"][0]["last_success"])
             self.assertEqual(client.post(f"{job_url}/email/claim").json()["ids"], [])
 
+    def test_targeted_job_searches_only_the_selected_pairs_and_dates(self):
+        root = Path(self.temp.name)
+        (root / "airports.csv").write_bytes((CONFIG / "airports.csv").read_bytes())
+        self.profile.date_through = self.profile.date_from + timedelta(days=8)
+        (root / "profiles.json").write_text(self.config.model_dump_json())
+        queries = [self.query, make_query(self.profile.date_through, origin="CGO", destination="MUC")]
+        targets = [
+            query.model_dump(mode="json", include={"origin", "destination", "day"}) for query in queries
+        ]
+        provider = FixtureProvider(*(SearchResponse([sample(query)], Outcome.RESULTS) for query in queries))
+        request = {"profile": self.profile_id, "targets": targets, "max_concurrent": 5, "min_interval_seconds": 0}
+        with TestClient(create_app(root, root / "targeted.sqlite", provider)) as client:
+            duplicate = client.post("/jobs/targeted", json={**request, "targets": [targets[0], targets[0]]})
+            self.assertEqual(duplicate.status_code, 422)
+            job = client.post("/jobs/targeted", json=request)
+            self.assertEqual(job.status_code, 202, job.text)
+            job_url = f"/jobs/{job.json()['id']}"
+            for _ in range(50):
+                report = client.get(f"{job_url}/result").json()
+                if not report.get("provisional"):
+                    break
+                time.sleep(0.01)
+            self.assertFalse(report.get("provisional"), report)
+            self.assertEqual(report["coverage"]["planned"], 2)
+            self.assertEqual(report["coverage"]["results"], 2)
+            self.assertEqual([call.args[0] for call in provider.search.await_args_list], queries)
+            progress = client.get(f"{job_url}/queries").json()
+            self.assertEqual(progress["total"], 2)
+            self.assertEqual([Query.model_validate(item["query"]) for item in progress["items"]], queries)
+
 
 if __name__ == "__main__":
     unittest.main()

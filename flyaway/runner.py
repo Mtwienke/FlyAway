@@ -8,7 +8,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .models import Offer, Outcome, Provider, Query, SearchResponse
-from .report import coverage, job_scope, results
+from .report import coverage, job_scope, job_targets, results
 from .search import assess, matches, order_queries, plan
 from .store import Store, stamp, utcnow
 
@@ -38,10 +38,11 @@ class Execution:
         self.provider = provider
         self.keep_raw = keep_raw
         self.cooldown = store.pause(provider.identifier)
-        self.has_dates = today <= self.profile.date_through
+        targets = job_targets(job)
+        self.has_dates = bool(targets) if targets is not None else today <= self.profile.date_through
         self.queries = []
         if self.has_dates and self.cooldown is None:
-            self.queries = order_queries(
+            self.queries = targets if targets is not None else order_queries(
                 plan(self.profile, origins, destinations, today), self.profile,
                 store.progress(job["profile"], job["provider"]), store.rotation_offset(job), self.settings.max_requests,
             )

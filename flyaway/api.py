@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager, suppress
+from datetime import date
 from itertools import islice
 from pathlib import Path
 from typing import Annotated, Literal
@@ -14,10 +15,10 @@ from fastapi import FastAPI, HTTPException, Query as Param, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from .browser_provider import FastFlightsPlaywright
-from .config import load_config
+from .config import Code, Profile, load_config
 from .fast_flights_provider import FastFlights
 from .models import Provider, Query
-from .report import TERMINAL, coverage, job_scope, results
+from .report import TERMINAL, coverage, job_scope, job_targets, results
 from .runner import worker
 from .search import departure_days, plan
 from .store import Store, utcnow
@@ -29,6 +30,20 @@ class JobRequest(BaseModel):
     source: Literal["manual", "schedule"] = "manual"
     max_requests: int | None = Field(default=None, ge=1, le=200)
     mode: Literal["prioritized", "comprehensive"] | None = None
+
+
+class SearchTarget(BaseModel, frozen=True, extra="forbid"):
+    origin: Code
+    destination: Code
+    day: date
+
+
+class TargetedJobRequest(BaseModel, extra="forbid"):
+    profile: str
+    targets: list[SearchTarget] = Field(min_length=1, max_length=200)
+    max_concurrent: int = Field(default=1, ge=1, le=5)
+    min_interval_seconds: float = Field(default=2, ge=0, le=600)
+    max_seconds: int = Field(default=300, ge=1, le=3600)
 
 
 def create_app(
@@ -98,26 +113,60 @@ def create_app(
             "destinations": profile.destinations.resolve(app.state.airports),
         }
 
-    @app.post("/jobs", status_code=202)
-    async def start_job(request: JobRequest):
-        profile_id, profile = find_profile(request.profile)
+    def job_snapshot(profile: Profile) -> dict:
         config = app.state.config
-        snapshot = {
+        return {
             "profile": profile.model_dump(mode="json"),
             "origins": profile.origins.resolve(app.state.airports),
             "destinations": profile.destinations.resolve(app.state.airports),
             "timezone": config.default_schedule.timezone,
             "as_of": utcnow().astimezone(ZoneInfo(profile.departure_timezone)).date().isoformat(),
         }
+
+    def enqueue(profile_id: str, snapshot: dict, source: str):
+        store.prune(app.state.config.retention)
+        job_id, created, reuse_reason = store.start_job(profile_id, provider.identifier, snapshot, source)
+        app.state.wake.set()
+        return {"id": job_id, "created": created, "reuse_reason": reuse_reason}
+
+    @app.post("/jobs", status_code=202)
+    async def start_job(request: JobRequest):
+        profile_id, profile = find_profile(request.profile)
+        snapshot = job_snapshot(profile)
         settings = snapshot["profile"]["search"]
         if request.max_requests is not None:
             settings["max_requests"] = min(settings["max_requests"], request.max_requests)
         if request.mode is not None:
             settings["mode"] = request.mode
-        store.prune(config.retention)
-        job_id, created, reuse_reason = store.start_job(profile_id, provider.identifier, snapshot, request.source)
-        app.state.wake.set()
-        return {"id": job_id, "created": created, "reuse_reason": reuse_reason}
+        return enqueue(profile_id, snapshot, request.source)
+
+    @app.post("/jobs/targeted", status_code=202)
+    async def start_targeted_job(request: TargetedJobRequest):
+        profile_id, profile = find_profile(request.profile)
+        snapshot = job_snapshot(profile)
+        origins, destinations = set(snapshot["origins"]), set(snapshot["destinations"])
+        first = max(profile.date_from, date.fromisoformat(snapshot["as_of"]))
+        if len(set(request.targets)) != len(request.targets):
+            raise HTTPException(422, "Targeted searches must be distinct")
+        for target in request.targets:
+            if (
+                target.origin not in origins or target.destination not in destinations
+                or not first <= target.day <= profile.date_through
+            ):
+                raise HTTPException(422, "Every search must be within the profile's airports and unexpired dates")
+        snapshot["targets"] = [
+            Query(
+                **target.model_dump(), adults=profile.adults, cabin=profile.cabin,
+                currency=profile.currency, language=profile.language,
+            ).model_dump(mode="json")
+            for target in request.targets
+        ]
+        snapshot["profile"]["search"].update(
+            max_requests=len(request.targets), max_rechecks=0, retry_limit=0,
+            max_concurrent=request.max_concurrent,
+            min_interval_seconds=request.min_interval_seconds, max_seconds=request.max_seconds,
+        )
+        return enqueue(profile_id, snapshot, "manual")
 
     @app.get("/jobs")
     def recent_jobs(limit: Annotated[int, Param(ge=1, le=100)] = 20):
@@ -146,8 +195,12 @@ def create_app(
     ):
         job = find_job(job_id)
         profile, origins, destinations, today = job_scope(job)
-        total = len(origins) * len(destinations) * len(departure_days(profile, today))
-        planned = plan(profile, origins, destinations, today)
+        targeted = job_targets(job)
+        if targeted is None:
+            total = len(origins) * len(destinations) * len(departure_days(profile, today))
+            planned = plan(profile, origins, destinations, today)
+        else:
+            total, planned = len(targeted), iter(targeted)
         progress = store.progress(job["profile"], job["provider"])
         with store.connect() as conn:
             attempts = {}

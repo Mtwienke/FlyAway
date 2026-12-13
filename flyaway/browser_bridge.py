@@ -64,8 +64,8 @@ class BrowserPool:
 def create_bridge(token: str, profile: Path = DEFAULT_PROFILE, *, headed: bool = False, tabs: int = 0) -> FastAPI:
     if not token:
         raise ValueError("A local browser bridge token is required")
-    if not 0 <= tabs <= 4:
-        raise ValueError("The bridge supports up to four reusable browser tabs")
+    if not 0 <= tabs <= 5:
+        raise ValueError("The bridge supports up to five reusable browser tabs")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -110,7 +110,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the local FlyAway Chrome bridge")
     parser.add_argument("--headed", action="store_true", help="Display Chrome without waiting for user interaction")
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--tabs", type=int, choices=range(5), default=0, help="Reuse this many guarded Chrome tabs")
+    parser.add_argument("--tabs", type=int, choices=range(6), default=0, help="Reuse this many guarded Chrome tabs")
     options = parser.parse_args()
     key, _, token = TOKEN_FILE.read_text().strip().partition("=")
     if key != "FLYAWAY_BROWSER_TOKEN":

@@ -6,7 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .config import Profile
-from .models import Money, Offer, Verification, digest, parse_money
+from .models import Money, Offer, Query, Verification, digest, parse_money
 from .search import assess, departure_days
 from .store import Store, utcnow
 
@@ -20,6 +20,15 @@ def job_scope(job: sqlite3.Row):
     return profile, snapshot["origins"], snapshot["destinations"], date.fromisoformat(snapshot["as_of"])
 
 
+def job_targets(job: sqlite3.Row) -> list[Query] | None:
+    snapshot = json.loads(job["snapshot"])
+    if "targets" not in snapshot:
+        return None
+    today = date.fromisoformat(snapshot["as_of"])
+    targets = (Query.model_validate(item) for item in snapshot["targets"])
+    return [query for query in targets if query.day >= today]
+
+
 def coverage(store: Store, job: sqlite3.Row) -> tuple[dict, list[dict]]:
     profile, origins, destinations, today = job_scope(job)
     with store.connect() as conn:
@@ -30,8 +39,14 @@ def coverage(store: Store, job: sqlite3.Row) -> tuple[dict, list[dict]]:
     counts = Counter(discovery.values())
     successes = sum(counts[status] for status in SUCCESS)
     errors = Counter((row["state"], row["error"]) for row in rows if row["error"])
+    targets = job_targets(job)
     days = len(departure_days(profile, today))
     planned = len(origins) * len(destinations) * days
+    if targets is not None:
+        origins = {query.origin for query in targets}
+        destinations = {query.destination for query in targets}
+        days = len({query.day for query in targets})
+        planned = len(targets)
     started = datetime.fromisoformat(job["started_at"] or job["created_at"])
     finished = datetime.fromisoformat(job["finished_at"]) if job["finished_at"] else utcnow()
     return {
@@ -154,11 +169,15 @@ def results(store: Store, job: sqlite3.Row) -> dict:
     )
     top = profile.notifications.max_report_offers
     progress = "n/a" if counts["coverage_percent"] is None else f"{counts['coverage_percent']:.4f}%"
+    scope = f"{counts['departure_airports']} departures × {counts['arrival_airports']} arrivals × {counts['departure_dates']} dates."
+    if job_targets(job) is not None:
+        scope = (f"Selected combinations across {counts['departure_airports']} departure airports, "
+                 f"{counts['arrival_airports']} arrival airports and {counts['departure_dates']} dates.")
     lines = [
         f"FlyAway · {profile.description}", f"Execution {job['id']} · {job['state']} · {job['reason']}",
         f"As of {job['finished_at']} · {counts['duration_seconds']} seconds",
         f"Coverage: {counts['successful']}/{counts['planned']} eligible airport/date combinations ({progress}); "
-        f"{counts['departure_airports']} departures × {counts['arrival_airports']} arrivals × {counts['departure_dates']} dates.",
+        f"{scope}",
         f"Attempted {counts['attempted']}: {counts['results']} with results, {counts['empty']} empty, "
         f"{counts['failed']} failed ({counts['blocked']} blocked, {counts['invalid']} invalid), "
         f"{counts['interrupted']} interrupted. Deferred {counts['deferred']}.",
