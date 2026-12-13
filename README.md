@@ -1,8 +1,22 @@
 # FlyAway
 
-Self-hosted one-way flight monitoring for an existing n8n instance. n8n schedules and polls asynchronous jobs; an internal FastAPI service uses Fast Flights, tracks observations and search coverage in SQLite, and returns a report. The default notification channel is a local report in n8n and SQLite. No paid API or LLM is required.
+Self-hosted flight monitoring for an existing n8n instance. n8n schedules and polls asynchronous jobs; an internal FastAPI service runs provider jobs, tracks observations and search coverage in SQLite, and returns a report. The default notification channel is a local report in n8n and SQLite. No paid API or LLM is required.
 
 The daily workflow searches `january-core` followed by `january-expansion` at **08:00 Asia/Shanghai**. If the Mac sleeps through the start, n8n checks every 15 minutes while it is awake and queues any missing batch for that day. It uses two visible, unattended Chrome tabs in the dedicated Playwright profile. See [Playwright setup](#playwright-transport) and the [provider findings](docs/provider.md).
+
+## Optional providers and scheduling
+
+The checked-in profiles use the existing Fast Flights transport and current ordering. **Aviasales Data API, shadow mode and adaptive execution are opt-in.** Aviasales supplies cached indications; even a fresh response does not confirm availability, bags or checkout cost. A token alone activates nothing.
+
+- [Operator and extension guide](docs/multi-provider.md): isolated [example profile](docs/profiles.example.json), Travelpayouts token, markets, quotas, shadow mode, diagnostics, migration and rollback.
+- [Implementation and evaluation report](docs/evaluation.md): December 2026 backup, historical statistics, bounded integration check, and chronological replay. The first simulation favors keeping adaptive execution off.
+
+On the first v1/v2 upgrade the service saves a private SQLite backup and rehearses schema v3 on a copy before upgrading. Allow space for **two additional database copies**. To inspect a saved copy without starting a service or making searches:
+
+```sh
+.venv/bin/python -m flyaway.audit data/avia-audit/before.sqlite
+.venv/bin/python -m flyaway.backtest data/avia-audit/before.sqlite --profile january-expansion --budget 36 --seed 17
+```
 
 ## Run locally
 
@@ -76,6 +90,9 @@ docker compose exec -T flyaway python -m flyaway.cli get '/jobs/JOB_ID/queries?l
 docker compose exec -T flyaway python -m flyaway.cli get /jobs/JOB_ID/observations
 docker compose exec -T flyaway python -m flyaway.cli get /itineraries/ITINERARY_ID/history
 docker compose exec -T flyaway python -m flyaway.cli get /provider
+docker compose exec -T flyaway python -m flyaway.cli get /providers
+docker compose exec -T flyaway python -m flyaway.cli get /schedule
+docker compose exec -T flyaway python -m flyaway.cli get '/jobs/JOB_ID/decisions?shadow=true'
 ```
 
 `search` without `--wait` returns immediately with the job ID; the service continues the job. The REST equivalent is `POST /jobs` (`profile`, optional `max_requests`, optional `mode`), followed by `GET /jobs/{id}` and `GET /jobs/{id}/result`. The query endpoint includes the latest successful timestamp for each combination, including ones deferred this run. An observation links back to a gzipped upstream body at `GET /attempts/{id}/raw`, if retained. The API is unauthenticated by design for trusted containers on this network; do not attach untrusted containers or publish the API without adding authentication.
@@ -105,7 +122,7 @@ Edit [`config/profiles.json`](config/profiles.json), then `docker compose restar
 - Defaults: 12 requests per scheduled run, one at a time, at least 8 seconds between starts across jobs, up to 5 minutes per run, 20-second request timeout, one retry on transient errors with exponential backoff, and at most one route/date recheck. Requests, retries and rechecks share the budget. A restriction stops new requests and pauses all profiles for at least 24 hours (or longer if indicated by the provider). Pending jobs survive restart; an in-flight job is recorded as interrupted and later jobs use persisted progress. Once the departure window ends, the profile makes no provider requests.
 - A combination counts toward coverage only once, after a separate result or explicit empty response. Invalid responses, failures, blocks, and interrupted requests are itemized; untouched combinations are deferred. The denominator is all configured airport pairs × still-eligible dates, irrespective of budgets. This is coverage of submitted searches that returned valid data; Google may return only a subset of fares.
 - Optional `positioning_costs` map airport codes to reliable amounts in the configured currency. Positioning affects ranking only, with the amount shown separately. Unknown positioning is not a confirmed zero cost. Price comparisons use exact minor units and the configured currency; no FX estimates are used.
-- Raw bodies and historical jobs, observations and notifications are retained for 14 and 365 days respectively by default. Change `retention` in the configuration. Reports are historical snapshots as of the stated retrieval/completion time. Latest search timestamps are kept separately for rotation.
+- Eligible raw bodies expire after 14 days by default. Aviasales bodies are never retained. `history_days` (365 by default) expires notifications, unused job shells and cached rotation prices. Jobs with attempts, original observations, decisions and accounting are preserved; plan storage accordingly. Reports are historical snapshots as of the stated retrieval/completion time.
 
 ## Fare analytics
 
@@ -141,4 +158,4 @@ The deterministic suite uses generated response fixtures or a mocked provider an
 | n8n cannot reach FlyAway | Check `docker compose ps`, the shared bridge and `docker exec n8n node -e 'fetch("http://flyaway:8000/health").then(async r=>console.log(r.status,await r.text()))'`. |
 | Offer is partial or unseen | Check the report's unknown requirements and `/queries`. Fast Flights cannot substantiate baggage weight, checkout price or a booking link. A second identical fare is still partial. |
 
-`flyaway/models.py` defines the provider contract and normalized data. `fast_flights_provider.py` handles Fast Flights queries and response parsing, and `browser_provider.py` uses the local Playwright transport. Add a future adapter implementing `search`, capability reporting and search-link generation, then supply it to `create_app`. The runner, SQLite schema, verification and reporting use normalized offers and do not depend on Google-specific fields.
+`flyaway/models.py` defines the common contract; `flyaway/providers.py` registers adapters and policies. See [adding a provider, enrichment or strategy](docs/multi-provider.md#extension-points).
