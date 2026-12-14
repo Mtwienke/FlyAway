@@ -48,6 +48,12 @@ services:
   analytics:
     build: ./analytics
     networks: [local-ui]
+    environment:
+      FLYAWAY_DEMO: "1"
+      STREAMLIT_THEME_BASE: light
+      STREAMLIT_THEME_PRIMARY_COLOR: "#007769"
+      STREAMLIT_THEME_SECONDARY_BACKGROUND_COLOR: "#f0f6f7"
+      STREAMLIT_THEME_TEXT_COLOR: "#102e42"
     ports:
       - "127.0.0.1:8502:8501"
     volumes:

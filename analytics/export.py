@@ -16,6 +16,8 @@ RESEARCH_ZONE = ZoneInfo("Europe/Berlin")
 DISCOVERY = """
 WITH discovery AS (
     SELECT a.id, a.state, a.finished_at, j.profile, j.provider, j.id AS job_id,
+           json_extract(j.snapshot, '$.profile.budget') AS budget,
+           json_extract(j.snapshot, '$.profile.positioning_costs.' || json_extract(q.data, '$.origin')) AS positioning,
            json_extract(q.data, '$.origin') AS origin,
            json_extract(q.data, '$.destination') AS destination,
            json_extract(q.data, '$.day') AS departure_day,
@@ -46,7 +48,7 @@ WITH discovery AS (
 """
 
 DAILY_FARES = DISCOVERY + """
-SELECT a.provider, a.profile, a.job_id, a.id AS attempt_id, a.origin, a.destination,
+SELECT a.provider, a.profile, a.job_id, a.id AS attempt_id, a.origin, a.destination, a.budget, a.positioning,
        a.departure_day, a.research_day, a.latest_attempt_state,
        COALESCE(o.retrieved_at, a.finished_at) AS searched_at,
        CASE
@@ -80,7 +82,7 @@ ORDER BY a.provider, a.research_day, a.departure_day, a.origin, a.destination
 # market series; never turn a missing indication into a live "empty" result.
 CACHED_FARES = DISCOVERY + """
 , indications AS (
-    SELECT a.provider, a.market, a.profile, a.job_id, a.id AS attempt_id, a.origin, a.destination,
+    SELECT a.provider, a.market, a.profile, a.job_id, a.id AS attempt_id, a.origin, a.destination, a.budget, a.positioning,
            a.departure_day AS window_start, coalesce(a.through_day, a.departure_day) AS window_end,
            json_extract(o.data, '$.departure_day') AS departure_day, a.research_day, a.latest_attempt_state,
            o.retrieved_at AS searched_at, 'priced' AS status, o.base_minor AS price_minor, o.itinerary AS itinerary_id,

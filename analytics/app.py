@@ -1,6 +1,9 @@
 import json
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -101,7 +104,9 @@ def show_connection(daily: pd.DataFrame, days: pd.Index, missing: str) -> None:
             customdata=hover_data(daily), hovertemplate=FARE_HOVER.replace("{price:", "{y:"),
         ))
         departure_axis(figure, days)
-        figure.add_hline(y=350, line_dash="dash", annotation_text="€350 budget")
+        budgets = daily["budget"].dropna().unique()
+        if len(budgets) == 1:
+            figure.add_hline(y=budgets[0], line_dash="dash", annotation_text=f"€{budgets[0]:g} budget")
         st.plotly_chart(figure, width="stretch")
     else:
         st.info("No eligible fare for this connection on the selected research day.")
@@ -201,12 +206,89 @@ def euros(minor):
     return "—" if minor is None else f"€{minor / 100:,.2f}"
 
 
+def show_flexibility(daily, cached):
+    st.subheader("What is flexibility worth?")
+    st.caption("Compare the same research day and destination. Each figure is the lowest observed "
+               + ("cached indication." if cached else "displayed fare."))
+    if daily.empty or daily["price_eur"].dropna().empty:
+        st.info("No comparable fares on this research day.")
+        return
+    left, middle, right = st.columns(3)
+    destinations = sorted(daily["destination"].unique())
+    dest = left.selectbox("Arrival", destinations, index=destinations.index("MUC") if "MUC" in destinations else 0)
+    fares = daily.loc[daily["destination"] == dest].copy()
+    origins = sorted(fares["origin"].unique())
+    origin = middle.selectbox("Usual airport", origins, index=origins.index("XIY") if "XIY" in origins else 0)
+    day = right.selectbox("Preferred date", sorted(fares["departure_day"].unique()))
+    if fares["positioning"].notna().any():
+        if st.checkbox("Include known travel-to-airport costs"):
+            fares["price_eur"] = fares["price_eur"] + fares["positioning"]
+            st.caption("Airports without a recorded positioning cost are excluded. Fares exclude unconfirmed fees.")
+    same_airport = fares["origin"] == origin
+    same_day = fares["departure_day"] == day
+    options = [
+        ("Fixed airport & date", fares.loc[same_airport & same_day]),
+        ("Flexible date", fares.loc[same_airport]),
+        ("Flexible airport", fares.loc[same_day]),
+        ("Both flexible", fares),
+    ]
+    summary = []
+    for label, selection in options:
+        priced = selection.dropna(subset=["price_eur"]).sort_values("price_eur")
+        best = None if priced.empty else priced.iloc[0]
+        summary.append({"Search": label, "Lowest": None if best is None else best["price_eur"],
+                        "From": "—" if best is None else best["origin"],
+                        "Date": "—" if best is None else best["departure_day"], "Priced": len(priced)})
+    fixed, flexible = summary[0]["Lowest"], summary[-1]["Lowest"]
+    if fixed is not None and flexible is not None:
+        st.metric("Observed difference", f"€{fixed - flexible:,.2f}",
+                  help="Difference to the fixed search in this sample. Not a guaranteed saving.")
+    else:
+        st.info("No comparable baseline. Unknown fares cannot establish savings.")
+    st.dataframe(summary, hide_index=True, width="stretch",
+                 column_config={"Lowest": st.column_config.NumberColumn(format="€%.2f")})
+    st.caption("Priced counts route/date combinations with a usable quote. Gaps can hide cheaper options.")
+
+
+def demo_controls():
+    cases = {
+        "Rare €340 fare": "opportunity", "Normal day": "normal", "Connection lost": "offline",
+        "Repeat last trigger": "duplicate", "Cached indication only": "cached", "Partial coverage": "partial",
+        "Cache unavailable": "unavailable", "Quota exhausted": "quota", "Significant drop": "drop",
+        "All searches fail": "failed", "Email fails": "delivery-failure",
+    }
+    st.sidebar.subheader("Simulation lab")
+    choice = st.sidebar.selectbox("Scenario", list(cases))
+    if st.sidebar.button("Run in n8n", type="primary", width="stretch"):
+        request = Request("http://n8n:5678/webhook/flyaway-demo",
+                          data=json.dumps({"scenario": cases[choice]}).encode(),
+                          headers={"Content-Type": "application/json"})
+        with st.spinner("Running the workflow and collecting the report…"):
+            try:
+                with build_opener(ProxyHandler({})).open(request, timeout=100) as response:
+                    result = json.load(response)
+                st.session_state.demo_result = (
+                    f"{choice} · {result['status']} · {result['delivery']}" if "status" in result
+                    else "Already submitted · no duplicate searches or mail."
+                )
+            except HTTPError as exc:
+                st.session_state.demo_result = f"Execution failed ({exc.code}). Check n8n and the local inbox."
+            except (URLError, TimeoutError, ValueError):
+                st.session_state.demo_result = "n8n unavailable. Check the demo containers."
+        st.rerun()
+    if "demo_result" in st.session_state:
+        st.sidebar.info(st.session_state.demo_result)
+    st.sidebar.markdown("[Open inbox ↗](http://localhost:8026/) · [n8n editor ↗](http://localhost:5680/)")
+    st.sidebar.caption("Each scenario runs once per day. Only synthetic data and local email.")
+    st.sidebar.divider()
+
+
 def show_latest_live(snapshot, profiles):
     rows = [r for r in snapshot["rows"] if r["profile"] in profiles]
     if not rows:
         return
     day = max(r["research_day"] for r in rows)
-    st.subheader(f"Latest Fast Flights searches · {day}")
+    st.subheader(f"Latest live searches · {day}")
     summary = []
     for profile in profiles:
         batch = [r for r in rows if r["profile"] == profile and r["research_day"] == day]
@@ -237,25 +319,28 @@ def show_monitor(snapshot):
             st.warning(f"{label} · {pending['reason']} · Retry at {retry:%H:%M} {zone}")
         else:
             st.info(f"{label} · {pending['state']}")
+    reports = monitor["reports"]
+    if reports:
+        day = st.selectbox(f"Evaluation day ({zone})", sorted(reports, reverse=True))
+        report = reports[day]
+        if not report["provisional"]:
+            show_summary(report)
     show_latest_live(snapshot, monitor["profiles"])
     st.subheader("Dual-provider evaluation")
     budgets = ", ".join(map(str, monitor["budgets"]))
     st.caption(f"{monitor['start']} – {monitor['end']} · {monitor['time']} {zone} daily · "
                f"Simulated live budgets: {budgets}. Shadow plans make no extra searches.")
-    reports = monitor["reports"]
     if not reports:
-        st.info("The first scheduled evaluation report will appear here automatically.")
+        st.info("Choose a scenario and run it in n8n to see the report." if monitor.get("synthetic")
+                else "The first scheduled evaluation report will appear here automatically.")
         return
-    day = st.selectbox(f"Evaluation day ({zone})", sorted(reports, reverse=True))
-    report = reports[day]
     if report["provisional"]:
         st.info("Batch in progress. Comparisons will appear when the remaining jobs finish.")
         return
-    cached = report["offers"]["cached"]
-    live_col, cache_col, target_col = st.columns(3)
-    live_col.metric("Lowest live fare", euros(report["best_live_minor"]))
-    cache_col.metric("Lowest cached indication", euros(cached[0]["price_minor"] if cached else None))
-    target_col.metric("Live searches within budget", report["live_target_queries"])
+    for reason in report.get("skipped", []):
+        st.warning(reason)
+    if report.get("unscored_profiles"):
+        st.warning("Manual work reused. No retrospective shadow scores for: " + ", ".join(report["unscored_profiles"]))
     st.dataframe([{
         "Profile": job["profile"], "Provider": job["provider"], "Status": job["state"],
         "Requests": job["coverage"]["provider_requests"],
@@ -278,6 +363,35 @@ def show_monitor(snapshot):
         for budget, arm in report["shadow"].items():
             for warning in arm["warnings"]:
                 st.caption(f"Shadow {budget} · {warning}")
+
+
+def show_summary(report):
+    live = report["offers"]["live"]
+    cached = report["offers"]["cached"]
+    counts = [j["coverage"] for j in report["jobs"] if j.get("mode") == "live"]
+    valid = sum(c["successful"] for c in counts)
+    planned = sum(c["planned"] for c in counts)
+    status = report.get("status", "reported")
+    scenario = report.get("scenario")
+    st.markdown(f"**{status.capitalize()}**" + (f" · Scenario: {scenario}" if scenario else ""))
+    currency = report.get("currency", "EUR")
+    def amount(minor):
+        if currency == "EUR" or minor is None:
+            return euros(minor)
+        digits = 0 if currency == "JPY" else 2
+        return f"{minor / 10**digits:,.{digits}f} {currency}"
+
+    a, b, c, d = st.columns(4)
+    a.metric("Lowest live fare", amount(report["best_live_minor"]), border=True)
+    b.metric("Lowest cached indication", amount(cached[0]["price_minor"] if cached else None), border=True)
+    c.metric("Live searches within budget", report["live_target_queries"], border=True)
+    d.metric("Valid live searches", f"{valid} / {planned}" if planned else "—", border=True)
+    if live:
+        best = live[0]
+        line = f"**{best['route']} · {best['day']}** · {amount(best['price_minor'])} displayed"
+        if best["change_minor"]:
+            line += f" · {amount(abs(best['change_minor']))} {'lower' if best['change_minor'] < 0 else 'higher'}"
+        st.info(line + " · Check baggage and total price before booking.")
 
 
 def show_charts(snapshot, tabs):
@@ -306,6 +420,8 @@ def show_charts(snapshot, tabs):
     rows["price_label"] = "Cached indication" if cached else "Displayed fare"
     rows["connection"] = rows["origin"] + " → " + rows["destination"]
     rows["price_eur"] = pd.to_numeric(rows["price_minor"]) / 100
+    for key in ("positioning", "budget"):
+        rows[key] = pd.to_numeric(rows.get(key), errors="coerce")
     rows["itinerary_label"] = rows["flights"].where(rows["flights"] != "", rows["itinerary_id"].str[:12])
     rows["research_time"] = (
         pd.to_datetime(rows["searched_at"], format="ISO8601", utc=True)
@@ -337,7 +453,9 @@ def show_charts(snapshot, tabs):
     index = connections.index(defaults.iloc[0]["connection"]) if not defaults.empty else 0
     connection = st.sidebar.selectbox("Connection (2D and 3D)", connections, index=index)
 
-    box_tab, route_tab, destinations_tab, history_tab = tabs
+    flexibility_tab, box_tab, route_tab, destinations_tab, history_tab = tabs
+    with flexibility_tab:
+        show_flexibility(daily, cached)
     with box_tab:
         show_boxplot(daily.loc[daily["connection"].isin(box_connections)], days, len(box_connections), missing)
     with route_tab:
@@ -352,10 +470,6 @@ def show_charts(snapshot, tabs):
 
 def main() -> None:
     st.set_page_config(page_title="FlyAway Analytics", layout="wide")
-    st.title("FlyAway Analytics")
-    st.caption("One-way economy for one adult, up to 40 hours. Displayed fares in EUR; "
-               "baggage and checkout totals are unverified.")
-    st.sidebar.button("Reload snapshot")
     version = None
     try:
         version = SNAPSHOT.stat().st_mtime_ns
@@ -365,8 +479,18 @@ def main() -> None:
         watch_snapshot(version)
         return
     watch_snapshot(version)
+    synthetic = (snapshot.get("monitor") or {}).get("synthetic")
+    st.title("FlyAway Analytics" + (" · Demo" if synthetic else ""))
+    if synthetic:
+        st.caption("SYNTHETIC DATA  /  Exchange student · 7 departures × 4 destinations × 9 dates · €350 target")
+        if os.getenv("FLYAWAY_DEMO") == "1":
+            demo_controls()
+    else:
+        st.caption("Fare charts: one-way economy for one adult, up to 40 hours. Displayed fares in EUR; "
+                   "baggage and checkout totals are unverified.")
+    st.sidebar.button("Reload snapshot")
     st.sidebar.caption(f"Updated {snapshot['exported_at'][:16].replace('T', ' ')} UTC · automatic refresh")
-    labels = ["Travel dates", "Connection", "Compare destinations", "3D history"]
+    labels = ["Flexibility", "Travel dates", "Connection", "Compare destinations", "3D history"]
     if snapshot.get("monitor"):
         monitor, *charts = st.tabs(["Daily monitor", *labels])
         with monitor:
