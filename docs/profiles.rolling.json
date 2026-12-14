@@ -1,0 +1,65 @@
+{
+  "default_profile": "exchange-student",
+  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai", "catch_up": true},
+  "providers": {
+    "aviasales": {
+      "enabled": true,
+      "options": {"method": "prices_for_dates", "monthly": true, "markets": ["us", "ru"], "limit": 30, "pages": 1},
+      "limits": {"per_second": 1, "per_minute": 15, "per_day": 24, "per_month": 400}
+    }
+  },
+  "profiles": {
+    "exchange-student": {
+      "description": "Flexible airports and a nine-day window",
+      "relative_dates": {"from_days": 30, "through_days": 38},
+      "origins": {"include": ["XIY", "PEK", "CAN"]},
+      "preferred_origins": ["XIY"],
+      "destinations": {"include": ["MUC", "FRA"]},
+      "currency": "EUR", "max_duration_minutes": 2400, "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20}
+    },
+    "fixed-destination": {
+      "description": "Multiple departure airports to Frankfurt",
+      "relative_dates": {"from_days": 24, "through_days": 26},
+      "origins": {"include": ["XIY", "PEK", "PVG"]},
+      "destinations": {"include": ["FRA"]},
+      "currency": "EUR", "max_duration_minutes": 1600, "budget": "400.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 0, "checked_kg": 0}
+    },
+    "flexible-window": {
+      "description": "A month of travel dates, rotating through them across runs",
+      "relative_dates": {"from_days": 30, "through_days": 60},
+      "origins": {"include": ["CAN"]},
+      "destinations": {"include": ["MUC"]},
+      "currency": "EUR", "max_duration_minutes": 1800, "budget": "370.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 0, "checked_kg": 0}, "search": {"mode": "comprehensive"}
+    },
+    "airport-comparison": {
+      "description": "Illustrative positioning costs; replace with your actual estimates",
+      "relative_dates": {"from_days": 37, "through_days": 38},
+      "origins": {"include": ["XIY", "CGO", "PEK"]},
+      "destinations": {"include": ["FRA", "BER"]},
+      "positioning_costs": {"XIY": "10", "CGO": "30", "PEK": "65"},
+      "currency": "EUR", "max_duration_minutes": 2400, "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 0, "checked_kg": 0}
+    },
+    "budget-traveller": {
+      "description": "Cabin bag only, low displayed-price target",
+      "relative_dates": {"from_days": 35, "through_days": 39},
+      "origins": {"include": ["HKG", "CAN"]},
+      "destinations": {"include": ["MUC"]},
+      "currency": "EUR", "max_duration_minutes": 2400, "budget": "300.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 0, "checked_kg": 0}
+    },
+    "cached-discovery": {
+      "description": "Monthly Aviasales indications only",
+      "providers": ["aviasales"],
+      "relative_dates": {"from_days": 20, "through_days": 30},
+      "origins": {"include": ["PEK", "CAN"]},
+      "destinations": {"include": ["FRA"]},
+      "currency": "EUR", "max_duration_minutes": 2400, "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {"max_requests": 8, "max_rechecks": 0}
+    }
+  }
+}

@@ -137,7 +137,7 @@ def create_app(
         resolved = config.default_profile if name == "default" else name
         if resolved not in config.profiles:
             raise HTTPException(404, "Unknown search profile")
-        return resolved, config.profiles[resolved]
+        return resolved, config.profiles[resolved].resolved(utcnow())
 
     def find_job(job_id: str):
         job = store.job(job_id)
@@ -154,6 +154,16 @@ def create_app(
     @app.get("/provider")
     def capabilities():
         return {"id": provider.identifier, "capabilities": provider.get_provider_capabilities()}
+
+    @app.get("/preflight")
+    async def preflight():
+        """Inspect the active configuration without submitting any fare requests."""
+        from .diagnostics import inspect_profiles
+
+        config = app.state.config
+        bridge = await provider.bridge_health() if isinstance(provider, FastFlightsPlaywright) else None
+        return {"bridge": bridge, "schedule": config.default_schedule,
+                "profiles": inspect_profiles(config, app.state.airports, app.state.registry, provider.identifier, utcnow())}
 
     @app.get("/providers")
     def providers():

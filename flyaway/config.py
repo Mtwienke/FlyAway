@@ -1,12 +1,12 @@
 import csv
 import re
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 CURRENCY_DIGITS = dict.fromkeys(("EUR", "USD", "GBP", "CNY", "HKD", "CAD", "AUD", "SGD", "CHF"), 2)
 CURRENCY_DIGITS["JPY"] = 0
@@ -164,6 +164,17 @@ class Notifications(Settings):
         return self
 
 
+class RelativeDates(Settings):
+    from_days: int = Field(ge=0, le=730)
+    through_days: int = Field(ge=0, le=730)
+
+    def resolve(self, today):
+        if not 0 <= self.through_days - self.from_days <= 365:
+            raise ValueError("Relative date range must be chronological and at most 366 days")
+        return {"date_from": today + timedelta(days=self.from_days),
+                "date_through": today + timedelta(days=self.through_days)}
+
+
 class Profile(Settings):
     description: str
     providers: list[str] = []
@@ -180,6 +191,7 @@ class Profile(Settings):
     departure_timezone: str = "Asia/Shanghai"
     date_from: date
     date_through: date
+    relative_dates: RelativeDates | None = None
     origins: AirportSelection
     destinations: AirportSelection
     preferred_origins: list[Code] = []
@@ -192,6 +204,36 @@ class Profile(Settings):
     baggage: BaggageRequirement
     search: SearchSettings = Field(default_factory=SearchSettings)
     notifications: Notifications = Field(default_factory=Notifications)
+
+    @model_validator(mode="before")
+    @classmethod
+    def initialize_dates(cls, data):
+        if not isinstance(data, dict) or data.get("relative_dates") is None:
+            return data
+        if "date_from" in data or "date_through" in data or data.get("trip", "one-way") != "one-way":
+            raise ValueError("Use relative_dates instead of fixed dates for one-way profiles only")
+        try:
+            today = datetime.now(ZoneInfo(data.get("departure_timezone", "Asia/Shanghai"))).date()
+        except (KeyError, ValueError, TypeError) as exc:
+            raise ValueError("Unknown departure time zone") from exc
+        return {**data, **RelativeDates.model_validate(data["relative_dates"]).resolve(today)}
+
+    @model_serializer(mode="wrap")
+    def serialize_dates(self, handler):
+        data = handler(self)
+        if self.relative_dates:
+            data.pop("date_from", None)
+            data.pop("date_through", None)
+        else:
+            data.pop("relative_dates", None)
+        return data
+
+    def resolved(self, instant: datetime):
+        """Freeze the departure window once for this submission, including restarts and retries."""
+        if not self.relative_dates:
+            return self
+        dates = self.relative_dates.resolve(instant.astimezone(ZoneInfo(self.departure_timezone)).date())
+        return self.model_copy(update={**dates, "relative_dates": None})
 
     @model_validator(mode="after")
     def validate_profile(self) -> "Profile":
