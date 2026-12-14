@@ -1,15 +1,39 @@
 """Generate the importable workflow (including schedule/time zone) from the project config."""
+import argparse
 import json
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
+from monitor_workflows import generate
+
 ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--config", type=Path, default=ROOT / "config" / "profiles.json")
+parser.add_argument("--output", type=Path, default=ROOT / "n8n")
+parser.add_argument("--demo", action="store_true", help="Generate the isolated, synthetic webhook demo")
+parser.add_argument("--check", action="store_true", help="Fail on stale exports without writing")
+args = parser.parse_args()
+
+
+def save(name, workflow):
+    target = args.output / ("demo" if args.demo else "") / f"{name}.json"
+    text = json.dumps(workflow, indent=2, ensure_ascii=False) + "\n"
+    if args.check:
+        if not target.is_file() or target.read_text() != text:
+            raise SystemExit(f"Regenerate {target}")
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+
+
 workflow_id = "FlyAwayDaily2027"
-config = json.loads((ROOT / "config" / "profiles.json").read_text())
+config = json.loads(args.config.read_text())
 schedule = config["default_schedule"]
 catch_up = schedule.get("catch_up", False)
 trial = config.get("evaluation")
-profiles = tuple(trial["profiles"]) if trial else ("january-core", "january-expansion")
+profiles = tuple(trial["profiles"]) if trial else tuple(
+    p for p in ("january-core", "january-expansion") if p in config["profiles"]
+) or (config["default_profile"],)
 base = "http://flyaway:8000"
 nodes: list[dict] = []
 connections: dict[str, dict] = {}
@@ -153,52 +177,26 @@ return [{json: {
     return profile, local
 
 
-def monitor():
-    # One submission holds all profile/provider IDs. No per-item .first() loss
-    # and no provider requests from the poll or the catch-up skip branch.
-    start = http("Submit Daily Batch", (240, 100), f"{base}/monitor",
-                 "={{ JSON.stringify({source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual'}) }}")
-    follow = condition("New Searches?", (470, 100), "={{ $json.follow }}")
-    skip = node("Nothing Due", "noOp", 1, (720, 340), {})
-    poll = http("Collect All Providers", (720, 0),
-                f"={base}{{{{ $('Submit Daily Batch').first().json.report_path }}}}")
-    running = condition("Batch Still Running?", (960, 0), "={{ $json.provisional }}")
-    wait = node("Wait for Batch", "wait", 1.1, (960, -240),
-                {"resume": "timeInterval", "amount": "={{ $json.poll_seconds }}", "unit": "seconds"},
-                webhookId=str(uuid5(NAMESPACE_URL, "flyaway:wait:monitor")))
-    report = node("Consolidated Daily Report", "code", 2, (1220, 100), {
-        "jsCode": """const result = $input.first().json;
-const skipped = $('Submit Daily Batch').first().json.skipped;
-return [{json: {...result, skipped, text: [result.text, ...skipped].join('\\n')}}];""",
-    })
-    for source, target in [(daily, start), (manual, start), (start, follow), (follow, poll),
-                           (poll, running), (running, wait), (wait, poll)]:
-        connect(source, target)
-    connect(follow, skip, 1)
-    connect(running, report, 1)
+if trial or args.demo:
+    email = any(config["profiles"][p].get("notifications", {}).get("channel") == "email" for p in profiles)
+    for filename, graph in generate(intervals, schedule["timezone"], args.demo, email).items():
+        save(filename, graph)
+    raise SystemExit(0)
 
-
-use_monitor = trial and all(config["profiles"][p].get("notifications", {}).get("channel", "local") == "local"
-                            for p in profiles)
-if use_monitor:
-    monitor()
-else:
-    previous = [daily, manual]
-    for index, profile_id in enumerate(profiles):
-        profile, report = add_search(profile_id, 100 + 620 * index)
-        for trigger in previous:
-            connect(trigger, profile)
-        previous = [report]
+previous = [daily, manual]
+for index, profile_id in enumerate(profiles):
+    profile, report = add_search(profile_id, 100 + 620 * index)
+    for trigger in previous:
+        connect(trigger, profile)
+    previous = [report]
 
 workflow = {
     "id": workflow_id, "name": "FlyAway — daily flight monitoring", "active": False,
     "nodes": nodes, "connections": connections, "pinData": {},
     "settings": {
         "executionOrder": "v1", "timezone": schedule["timezone"],
-        "executionTimeout": 17 * 3600 if use_monitor else 4500,
+        "executionTimeout": 4500,
         "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all", "saveManualExecutions": True,
     },
 }
-target = ROOT / "n8n" / "flyaway.json"
-target.parent.mkdir(exist_ok=True)
-target.write_text(json.dumps(workflow, indent=2, ensure_ascii=False) + "\n")
+save("flyaway", workflow)

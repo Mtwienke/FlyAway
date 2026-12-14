@@ -118,6 +118,7 @@ def monitoring(db, config):
         FROM jobs WHERE state IN ('queued','running') ORDER BY created_at
     """)]
     return {
+        "synthetic": trial.discovery_provider == "demo-cache",
         "start": str(trial.start), "end": str(trial.end), "profiles": trial.profiles,
         "timezone": schedule.timezone, "time": schedule.daily_time.strftime("%H:%M"),
         "budgets": trial.shadow_budgets, "pending": pending,

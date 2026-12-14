@@ -302,6 +302,10 @@ class Configuration(Settings):
                 raise ValueError("Consolidated monitoring requires one currency")
             if not self.default_schedule.catch_up:
                 raise ValueError("Evaluation requires a daily schedule with catch-up")
+            channels = {self.profiles[p].notifications.channel for p in trial.profiles}
+            if len(channels) != 1 or len({(n.email_from, n.email_to) for p in trial.profiles
+                                         if (n := self.profiles[p].notifications).channel == "email"}) > 1:
+                raise ValueError("Consolidated monitoring needs one shared delivery channel and recipient")
         return self
 
 

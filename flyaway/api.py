@@ -42,6 +42,7 @@ class DailyJobRequest(BaseModel, extra="forbid"):
 
 class MonitorRequest(BaseModel, extra="forbid"):
     source: Literal["manual", "schedule"]
+    scenario: str | None = None
 
 
 class Receipt(BaseModel, extra="forbid"):
@@ -81,9 +82,9 @@ async def publish_analytics(changed: asyncio.Event, database: Path, target: Path
 
 def create_app(
     config_dir: Path, database: Path, provider: Provider | None = None, default_profile: str | None = None,
-    registry: Registry | None = None, analytics_path: Path | None = None,
+    registry: Registry | None = None, analytics_path: Path | None = None, *, demo=None,
 ) -> FastAPI:
-    store = Store(database)
+    store = demo.store if demo else Store(database)
     provider = provider or FastFlights()
 
     @asynccontextmanager
@@ -102,6 +103,8 @@ def create_app(
                 raise RuntimeError("FlyAway needs exactly one process per SQLite file") from error
             store.initialize(config, airports)
             store.recover()
+            if demo:
+                demo.initialize(config)
             store.prune(config.retention)
             app.state.config = config
             app.state.airports = airports
@@ -281,10 +284,18 @@ def create_app(
         trial, schedule, zone = evaluation_config()
         now = utcnow().astimezone(zone)
         scheduled = request.source == "schedule"
+        if request.scenario is not None and not demo:
+            raise HTTPException(422, "Scenarios require the isolated demo")
+        scenario = demo.select(request.scenario) if demo else None
         if scheduled and now.time() < schedule.daily_time:
             return {"follow": False, "recover": False, "reason": "not_due", "status": "skipped"}
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         snapshots = {name: job_snapshot(find_profile(name)[1]) for name in trial.profiles}
+        if demo:
+            for snapshot in snapshots.values():
+                snapshot["simulation"] = scenario
+            # Separate scenarios get independent runs; exact repeats use the batch outbox.
+            midnight = now
         active = scheduled and trial.start <= now.date() <= trial.end
         scope_id = digest([str(now.date()), request.source, provider.identifier, snapshots, active])
         previous = {}
@@ -292,7 +303,7 @@ def create_app(
             with store.connect() as db:
                 batch = batches.latest(db, scope_id)
                 if batch:
-                    if not json.loads(batch["skipped"]):
+                    if demo or not json.loads(batch["skipped"]):
                         app.state.wake.set()
                         return batches.catch_up(db, batch)
                     previous = {(j["profile"], j["provider"]): j for j in json.loads(batch["jobs"])}
@@ -337,7 +348,20 @@ def create_app(
     @app.post("/batches/{batch_id}/claim")
     def claim_report(batch_id: str):
         with store.connect(write=True) as db:
-            return batches.claim(db, find_batch(db, batch_id))
+            batch = find_batch(db, batch_id)
+            result = batches.claim(db, batch)
+            if not result["claimed"]:
+                return result
+            settings = delivery_settings()
+            if demo:
+                demo.configure_delivery(batches.members(db, batch), settings)
+            return {**result, **settings}
+
+    @app.get("/monitor-delivery")
+    def delivery_settings():
+        trial, _, _ = evaluation_config()
+        settings = find_profile(trial.profiles[0])[1].notifications
+        return settings.model_dump(include={"channel", "email_from", "email_to"})
 
     @app.post("/batches/{batch_id}/outcome")
     def delivery_outcome(batch_id: str, receipt: Receipt):

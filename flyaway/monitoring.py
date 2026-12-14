@@ -79,6 +79,7 @@ def outcome(jobs, skipped):
 def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
     """Score only the same job's actual responses. Never borrow tomorrow's evidence."""
     states = {j["id"]: j["state"] for j in jobs}
+    scenario = json.loads(jobs[0]["snapshot"]).get("simulation") if jobs else None
     pending = [j for j in jobs if j["state"] not in TERMINAL]
     if pending:
         retries = {j["id"]: json.loads(j["snapshot"]).get("connection", {}).get("retry_at") for j in pending}
@@ -86,7 +87,7 @@ def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
         if all(retries.values()):
             delay = (datetime.fromisoformat(min(retries.values())) - utcnow()).total_seconds()
             poll = max(poll, min(900, math.ceil(delay)))
-        return {"provisional": True, "states": states, "retry_at": retries, "poll_seconds": poll}
+        return {"provisional": True, "states": states, "retry_at": retries, "poll_seconds": 1 if scenario else poll}
     skipped = list(skipped)
     if not jobs:
         status = outcome([], skipped)
@@ -104,6 +105,8 @@ def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
     first = json.loads(jobs[0]["snapshot"])
     day = day or first.get("evaluation", {}).get("day", first["as_of"])
     lines[0] += f" · {day}"
+    if scenario:
+        lines[0] = f"SIMULATED · {scenario} · " + lines[0]
     unscored, verified, drops = [], [], []
     for job in jobs:
         snapshot = json.loads(job["snapshot"])
@@ -214,6 +217,7 @@ def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
     lines.extend(skipped)
     return {"provisional": False, "day": day, "states": states, "currency": currency, "jobs": summaries,
             "status": status, "skipped": skipped, "unscored_profiles": unscored,
+            "synthetic": bool(scenario), "scenario": scenario,
             "signals": {"verified": len(verified), "material_drops": len(drops)},
             "offers": highlights, "offer_counts": {k: len(v) for k, v in sections.items()},
             "comparisons": Counter(i["recheck"] or "unchecked" for i in cached),
