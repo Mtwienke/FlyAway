@@ -33,8 +33,13 @@ def members(db, batch):
 
 
 def report(db, batch):
-    return consolidated(SnapshotReader(db), members(db, batch), day=batch["day"],
-                        skipped=json.loads(batch["skipped"]), evaluation=batch["evaluation"])
+    return consolidated(
+        SnapshotReader(db),
+        members(db, batch),
+        day=batch["day"],
+        skipped=json.loads(batch["skipped"]),
+        evaluation=batch["evaluation"],
+    )
 
 
 def evaluation_reports(db, trial):
@@ -64,9 +69,16 @@ def submission(db, batch, *, created=False):
     jobs = json.loads(batch["jobs"])
     if not created:
         jobs = [{**job, "created": False, "reuse_reason": "existing_batch"} for job in jobs]
-    return {"batch_id": batch["id"], "jobs": jobs, "skipped": json.loads(batch["skipped"]),
-            "report_path": f"/batches/{batch['id']}", "follow": created, "recover": False,
-            "delivery": batch["status"], "day": batch["day"]}
+    return {
+        "batch_id": batch["id"],
+        "jobs": jobs,
+        "skipped": json.loads(batch["skipped"]),
+        "report_path": f"/batches/{batch['id']}",
+        "follow": created,
+        "recover": False,
+        "delivery": batch["status"],
+        "day": batch["day"],
+    }
 
 
 def catch_up(db, batch):
@@ -88,28 +100,37 @@ def catch_up(db, batch):
 def remember(store, scope, day, source, evaluation, jobs, skipped):
     key = digest([scope, [job["id"] for job in jobs], skipped])
     with store.connect(write=True) as db:
-        inserted = db.execute("""
+        inserted = db.execute(
+            """
             INSERT OR IGNORE INTO monitor_batches(id,scope,day,source,evaluation,jobs,skipped,updated_at)
             VALUES (?,?,?,?,?,?,?,?)
-        """, (key, scope, str(day), source, evaluation, json.dumps(jobs), json.dumps(skipped), stamp())).rowcount
+        """,
+            (key, scope, str(day), source, evaluation, json.dumps(jobs), json.dumps(skipped), stamp()),
+        ).rowcount
         batch = db.execute("SELECT * FROM monitor_batches WHERE id=?", (key,)).fetchone()
         return submission(db, batch, created=True) if inserted else catch_up(db, batch)
 
 
 def claim(db, batch):
     token = uuid4().hex
-    claimed = db.execute("""
+    claimed = db.execute(
+        """
         UPDATE monitor_batches SET status='claimed',claim=?,updated_at=?
         WHERE id=? AND status='pending' AND NOT EXISTS (
           SELECT 1 FROM json_each(monitor_batches.jobs) x JOIN jobs j ON j.id=json_extract(x.value,'$.id')
           WHERE j.state IN ('queued','running')
         )
-    """, (token, stamp(), batch["id"])).rowcount
+    """,
+        (token, stamp(), batch["id"]),
+    ).rowcount
     return {"claimed": bool(claimed), "claim": token if claimed else None}
 
 
 def acknowledge(db, batch_id, token, status):
-    return db.execute("""
+    return db.execute(
+        """
         UPDATE monitor_batches SET status=?,updated_at=?
         WHERE id=? AND claim=? AND status IN ('claimed',?)
-    """, (status, stamp(), batch_id, token, status)).rowcount
+    """,
+        (status, stamp(), batch_id, token, status),
+    ).rowcount

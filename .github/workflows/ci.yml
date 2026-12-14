@@ -1,0 +1,54 @@
+name: FlyAway CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements-browser.txt ruff==0.14.10
+      - run: ruff check flyaway analytics demo scripts tests
+      - run: ruff format --check --line-length 120 demo scripts/check_demo.py scripts/demo.py scripts/monitor_workflows.py flyaway/batches.py flyaway/diagnostics.py tests/test_configuration.py
+      - run: python -m unittest discover -s tests -q
+      - run: python scripts/build_workflow.py --check
+      - run: python scripts/build_workflow.py --demo --check
+      - run: docker compose config -q
+      - run: docker compose -f compose.analytics.yaml config -q
+      - run: docker compose -f compose.yaml -f compose.browser.yaml config -q
+        env:
+          FLYAWAY_BROWSER_TOKEN: validation-placeholder
+      - name: Scan Git history
+        run: >-
+          docker run --rm --network none -v "$PWD/.git:/src/.git:ro"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src
+          zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+          git --redact --log-opts=--all /src
+  automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose -f compose.demo.yaml up -d --build --wait --wait-timeout 240
+      - run: python3 scripts/check_demo.py
+      - name: Render dashboard from the exported snapshot
+        run: >-
+          docker compose -f compose.demo.yaml exec -T analytics python -c
+          'from streamlit.testing.v1 import AppTest;
+          app=AppTest.from_file("/app/app.py").run(timeout=30);
+          assert not app.exception and any(tab.label=="Flexibility" for tab in app.tabs), app.exception'
+      - if: failure()
+        run: docker compose -f compose.demo.yaml logs --tail 60
+      - if: always()
+        run: docker compose -f compose.demo.yaml down -v

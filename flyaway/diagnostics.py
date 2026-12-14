@@ -39,6 +39,11 @@ def inspect_profiles(config, airports, registry, live, instant):
             plans[key] = {"planned": count, "max_slots": cap}
             if count > cap or (count - 1) * search.min_interval_seconds >= search.max_seconds:
                 warnings.append(f"{key}: full coverage infeasible in one run")
-        results[name] = {"from": profile.date_from, "through": profile.date_through, "plans": plans,
-                         "notifications": profile.notifications.channel, "warnings": warnings}
+        results[name] = {
+            "from": profile.date_from,
+            "through": profile.date_through,
+            "plans": plans,
+            "notifications": profile.notifications.channel,
+            "warnings": warnings,
+        }
     return results
