@@ -1,12 +1,37 @@
-# FlyAway implementation and evaluation · 2026-12-13
+# Flight monitoring: evidence and evaluation
 
-**Recommendation: keep the current schedule and collect shadow evidence first.** The heuristic missed the best expansion candidate in this replay. The December 13 results below describe the pre-deployment assessment.
+**Decision: keep adaptive execution off by default.** The heuristic missed the cheapest observed Expansion fare in the [chronological replay](#chronological-replay). The December 10–13 historical sample, the December 14 operational run and the planned provider trial are different sources of evidence.
 
-**December 14 update:** the [14-day evaluation](multi-provider.md#daily-evaluation) was deployed with the existing 08:00 Shanghai schedule. The fresh v2 backup, rehearsal and pre-deployment source agreed across all 11 original tables. After production migration and configuration sync, all 9,405 observations, 2,181 attempts, 1,232 query records and their timestamps matched the backup. Only the current profile configuration changed among the original tables. The combined workflow was exercised with isolated simulated providers; its scheduled evidence window is December 15–28.
+## Operational results · December 14, 2026
+
+- The v2 backup, migration rehearsal and pre-deployment source agreed across all 11 original tables. After the production v3 migration and configuration sync, all 9,405 observations, 2,181 attempts, 1,232 queries and their timestamps matched the backup. Only the current profile configuration changed among the original tables.
+- A run stopped after four bad responses in Core. A targeted recovery searched the other 104 Core combinations. Across both profiles, **252 attempted = 215 valid + 34 invalid + 3 failed**. The lowest observed displayed fares were €416 in Core and €343 in Expansion. Neither included a confirmed baggage allowance or checkout total.
+- The new connectivity path checks reachability before a live job and after a streak of bad responses. It continues on reachable routes and defers the remaining plan for 15 minutes when disconnected. The [tests](../tests/test_monitoring.py) cover an outage during a run, an overnight delay and a restart.
+- A later **v3 → v4 rehearsal on a copy** preserved the ordered row digests of all 15 existing tables, including **9,980 observations, 2,285 attempts and 1,232 queries**. The only new table was the empty report outbox. The three production workflow exports were published on an isolated n8n 3.5.4 instance. Its manual path ran two synthetic jobs and the scheduled path ran four; both recorded local delivery. The [demo](demo.md) separately exercises actual SMTP against Mailpit. These are isolated checks, not a production v4 rollout.
+
+## Dual-provider trial · December 15–28, 2026
+
+**Status on December 14: armed, zero trial days observed.** The [daily plan](multi-provider.md#daily-evaluation) retains 252 scheduled live slots, adds 56 cached lookups and records four shadow plans at 08:00 Shanghai time. On December 29 the schedule switches back to live searches alone. The following commands read existing reports; they do not submit jobs. Use a fresh private output directory and the project's Python environment.
+
+```sh
+mkdir -p data
+mkdir -m 700 data/trial-review
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation > data/trial-review/window.json
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation/results > data/trial-review/results.json
+.venv/bin/python -m scripts.evaluation_summary \
+  data/trial-review/window.json data/trial-review/results.json > data/trial-review/summary.md
+```
+
+For a rehearsal, use `docker compose -f compose.demo.yaml` in both export commands after a scenario. Its summary is labelled **SYNTHETIC DEMO**. It reflects the latest scenario per day. The [summarizer](../scripts/evaluation_summary.py) accepts the initial v3 trial exports and v4 batch reports.
+
+- Check finished days and excluded days before comparing budgets. A missing profile/provider, unscored manual run or incomplete plan excludes that day from **all** shadow arms. The provider totals still include every recorded job on finished days. A missing job does not add a denominator.
+- Compare hit counts, misses and unknown selections at equal observation dates. A hit is a route/date with an eligible displayed fare at or below target. An unknown is a selection without a valid answer. A day without two minima contributes no gap, not a zero. The reported gap is relative to the **observed** live minimum.
+- Compare cached and live coverage in their own units. Review route/date/price agreement separately from itinerary corroboration. Inspect job-level reports for outages, market coverage, refresh holds and selection warnings. A cached match cannot establish bookability. Avoid publishing raw exports.
+- The trial compares hypothetical smaller plans with the observations of the actual schedule. It does not measure hypothetical network latency or fares at another time. A short evaluation cannot demonstrate seasonal effects or general savings.
 
 ## Initial assessment
 
-Starting point `480051c` on `experiment/parallel-browser-lookups`; development branch `add/avia`. The existing local `.gitignore` edit excludes `.keys.txt`. Python 3.13/uv, FastAPI, Pydantic, SQLite WAL, HTTPX and optional Playwright were sufficient. Baseline: **27 tests passed**.
+The December 13 assessment started from a single live transport with **27 tests passing**.
 
 The existing service already had a provider protocol, parsed offers, minor-unit comparisons, query progress, rechecks, notifications and detailed attempt logs. A single injection served either Fast Flights 3.1.0 via direct HTTP or a macOS browser bridge, not two independent fare sources. The healthy Compose worker used a Docker volume, not the dashboard export. The n8n workflow starts `january-core` then `january-expansion` at 08:00 Asia/Shanghai with 15-minute catch-up checks. Local reports are default; optional SMTP delivery uses a claim/outcome flow. Analytics reads a filtered daily projection.
 

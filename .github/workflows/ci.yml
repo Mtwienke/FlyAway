@@ -18,7 +18,10 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-browser.txt ruff==0.14.10
       - run: ruff check flyaway analytics demo scripts tests
-      - run: ruff format --check --line-length 120 demo scripts/check_demo.py scripts/demo.py scripts/monitor_workflows.py flyaway/batches.py flyaway/diagnostics.py tests/test_configuration.py
+      - run: >-
+          ruff format --check --line-length 120 demo scripts/check_demo.py scripts/demo.py
+          scripts/evaluation_summary.py scripts/monitor_workflows.py flyaway/batches.py
+          flyaway/diagnostics.py tests/test_configuration.py tests/test_evaluation_summary.py
       - run: python -m unittest discover -s tests -q
       - run: python scripts/build_workflow.py --check
       - run: python scripts/build_workflow.py --demo --check
