@@ -197,14 +197,28 @@ class MonitorTests(unittest.TestCase):
             old = self.submit(client)
             self.report(client, old, delayed=True)
             self.now += timedelta(days=1)
-            # Wake the worker after a simulated overnight sleep.
-            client.portal.call(client.app.state.wake.set)
-            self.assertEqual(self.report(client, old)["jobs"][1]["state"], "partial")
-            self.live.search.assert_not_awaited()
+            # The next trigger can arrive before the worker has closed yesterday's queued jobs.
             today = self.submit(client)
+            self.assertEqual(self.report(client, old)["jobs"][1]["state"], "partial")
             self.assertTrue(today["follow"])
-            self.assertEqual(len(self.report(client, today)["jobs"]), 4)
+            report = self.report(client, today)
+            self.assertEqual(len(report["jobs"]), 4)
+            self.assertEqual(report["status"], "completed")
             self.assertEqual(self.live.search.await_count, 28)
+
+    def test_pending_limited_manual_job_cannot_replace_the_daily_plan(self):
+        self.small()
+        self.live.check_connectivity.side_effect = [OFFLINE, ONLINE, ONLINE, ONLINE]
+        with self.client() as client:
+            limited = client.post("/jobs", json={"profile": "january-core", "max_requests": 1}).json()
+            self.report(client, {"report_path": "/monitor/" + limited["id"]}, delayed=True)
+            self.now += timedelta(minutes=16)
+            batch = self.submit(client)
+            self.assertNotEqual(batch["jobs"][1]["id"], limited["id"])
+            report = self.report(client, batch)
+            self.assertEqual([j["coverage"]["successful"] for j in report["jobs"]], [24, 12, 32, 16])
+            self.assertEqual(report["shadow"]["25"]["selected"], 25)
+            self.assertEqual(self.live.search.await_count, 29)
 
     def test_targeted_core_catch_up_checks_connectivity_and_keeps_all_untried_slots(self):
         self.small()

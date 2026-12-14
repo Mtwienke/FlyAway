@@ -108,7 +108,9 @@ class Store:
         now = utcnow()
         settings = snapshot["profile"]["search"]
         with self.connect(write=True) as conn:
-            if not settings["allow_overlap"]:
+            # Daily runs must match both the local day and the full search scope
+            # below, even when a smaller or overnight job is still queued.
+            if daily_since is None and not settings["allow_overlap"]:
                 active = conn.execute(
                     "SELECT id FROM jobs WHERE profile=? AND provider=? AND state IN ('queued','running') "
                     "ORDER BY created_at LIMIT 1", (profile, provider),
