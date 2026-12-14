@@ -3,3 +3,4 @@
 !requirements.txt
 !flyaway/
 !flyaway/**
+!analytics/export.py

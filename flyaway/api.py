@@ -57,9 +57,21 @@ class TargetedJobRequest(BaseModel, extra="forbid"):
     max_seconds: int = Field(default=300, ge=1, le=3600)
 
 
+async def publish_analytics(changed: asyncio.Event, database: Path, target: Path, config):
+    from analytics.export import publish
+
+    while True:
+        await changed.wait()
+        changed.clear()
+        try:
+            await asyncio.to_thread(publish, database, target, config)
+        except Exception:
+            logging.getLogger("flyaway").exception("Analytics export failed; keeping the last snapshot")
+
+
 def create_app(
     config_dir: Path, database: Path, provider: Provider | None = None, default_profile: str | None = None,
-    registry: Registry | None = None,
+    registry: Registry | None = None, analytics_path: Path | None = None,
 ) -> FastAPI:
     store = Store(database)
     provider = provider or FastFlights()
@@ -84,7 +96,13 @@ def create_app(
             app.state.config = config
             app.state.airports = airports
             app.state.wake = asyncio.Event()
-            task = asyncio.create_task(worker(store, app.state.registry, app.state.wake, config.retention.raw_days > 0))
+            changed = asyncio.Event()
+            publisher = None
+            if analytics_path:
+                changed.set()
+                publisher = asyncio.create_task(publish_analytics(changed, database, analytics_path, config))
+            task = asyncio.create_task(worker(store, app.state.registry, app.state.wake,
+                                              config.retention.raw_days > 0, changed))
             app.state.worker = task
             try:
                 yield
@@ -92,6 +110,10 @@ def create_app(
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+                if publisher:
+                    publisher.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await publisher
                 store.recover()
 
     app = FastAPI(title="FlyAway", version="1.0", lifespan=lifespan)
@@ -529,4 +551,5 @@ app = create_app(
     Path(os.getenv("FLYAWAY_DB", "data/flyaway.sqlite")),
     provider=FastFlightsPlaywright(browser_bridge, os.environ["FLYAWAY_BROWSER_TOKEN"]) if browser_bridge else None,
     default_profile=os.getenv("FLYAWAY_DEFAULT_PROFILE"),
+    analytics_path=Path(os.environ["FLYAWAY_ANALYTICS"]) if os.getenv("FLYAWAY_ANALYTICS") else None,
 )

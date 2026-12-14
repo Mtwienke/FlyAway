@@ -5,5 +5,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && mkdir /data && chown 10001:10001 /data
 COPY flyaway/ flyaway/
+COPY analytics/export.py analytics/export.py
 USER 10001:10001
 CMD ["uvicorn", "flyaway.api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

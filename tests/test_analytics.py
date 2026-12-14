@@ -3,8 +3,9 @@ import sqlite3
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from analytics.export import snapshot
+from analytics.export import publish, snapshot
 
 SCHEMA = Path(__file__).resolve().parents[1] / "flyaway" / "schema.sql"
 
@@ -85,3 +86,38 @@ class AnalyticsExportTests(unittest.TestCase):
         self.assertEqual((can["status"], can["price_minor"], can["duration_minutes"]), ("priced", 34000, 2200))
         self.assertEqual((pvg["status"], pvg["price_minor"]), ("no_eligible_fare", None))
         self.assertEqual((xiy["status"], xiy["price_minor"]), ("invalid", None))
+
+    def test_monthly_indications_are_separate_by_market_and_actual_travel_date(self):
+        self.offer(self.attempt("09:00:00"), 35000)
+        for market, price in (("ru", 30900), ("us", 32300)):
+            attempt = self.attempt("09:30:00", profile=market)
+            self.db.execute("""
+                UPDATE queries SET data=json_set(data,'$.day','2026-07-07','$.through','2026-07-15','$.market',?)
+                WHERE profile=?
+            """, (market, market))
+            self.offer(attempt, price, indicative=True)
+            self.offer(attempt, 37000, indicative=True)
+            self.offer(attempt, 18000, indicative=True)
+            self.db.execute("UPDATE observations SET data=json_set(data,'$.departure_day','2026-07-23') "
+                            "WHERE base_minor=18000")
+            self.offer(attempt, 10000, indicative=True)
+            self.db.execute("UPDATE observations SET data=json_set(data,'$.expires_at','2026-06-20T09:00:00Z') "
+                            "WHERE base_minor=10000")
+        self.db.commit()
+        data = snapshot(self.path)
+        self.assertEqual([r["price_minor"] for r in data["rows"]], [35000])
+        self.assertEqual([(r["market"], r["departure_day"], r["price_minor"]) for r in data["cached"]],
+                         [("ru", "2026-07-14", 30900), ("us", "2026-07-14", 32300)])
+        self.attempt("10:00:00", profile="us", state="empty")
+        self.db.commit()
+        self.assertEqual([r["market"] for r in snapshot(self.path)["cached"]], ["ru"])
+
+    def test_failed_publication_preserves_the_previous_snapshot(self):
+        target = self.path.with_name("fares.json")
+        publish(self.path, target, None)
+        original = target.read_bytes()
+        with patch("analytics.export.json.dump", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                publish(self.path, target, None)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertFalse(list(target.parent.glob(".fares-*")))

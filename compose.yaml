@@ -7,11 +7,13 @@ services:
     environment:
       FLYAWAY_CONFIG: /config
       FLYAWAY_DB: /data/flyaway.sqlite
+      FLYAWAY_ANALYTICS: /snapshot/fares.json
       FLYAWAY_LOG_LEVEL: ${FLYAWAY_LOG_LEVEL:-INFO}
       TRAVELPAYOUTS_API_TOKEN: ${TRAVELPAYOUTS_API_TOKEN:-}
       SQLITE_TMPDIR: /tmp
     volumes:
       - ./config:/config:ro
+      - ./data/analytics:/snapshot
       - data:/data
     networks:
       - n8n_internal

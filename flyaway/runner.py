@@ -278,7 +278,8 @@ async def run_job(store, job, entry, keep_raw):
         return None
 
 
-async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw: bool) -> None:
+async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw: bool,
+                 changed: asyncio.Event | None = None) -> None:
     while True:
         wake.clear()
         job = store.next_job()
@@ -286,9 +287,13 @@ async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw
             with suppress(TimeoutError):
                 await asyncio.wait_for(wake.wait(), timeout=store.retry_delay())
             continue
+        if changed:
+            changed.set()
         try:
             result = await run_job(store, job, registry.entries[job["provider"]], keep_raw)
             if result is None:
+                if changed:
+                    changed.set()
                 continue
             state, reason = result
         except asyncio.CancelledError:
@@ -302,3 +307,5 @@ async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw
             results(store, store.job(job["id"]))
         except Exception:
             logger.exception(json.dumps({"event": "report_failed", "job": job["id"]}))
+        if changed:
+            changed.set()

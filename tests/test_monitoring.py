@@ -1,13 +1,16 @@
+import json
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
+from analytics.export import publish
 from flyaway.api import create_app
 from flyaway.aviasales import Aviasales
 from flyaway.config import load_config
@@ -59,9 +62,10 @@ class MonitorTests(unittest.TestCase):
         cache.limits.per_minute = cache.limits.per_second = None
         self.registry.register(cache)
 
-    def client(self):
+    def client(self, analytics_path=None):
         (self.root / "profiles.json").write_text(self.config.model_dump_json())
-        return TestClient(create_app(self.root, self.database, self.live, registry=self.registry))
+        return TestClient(create_app(self.root, self.database, self.live, registry=self.registry,
+                                     analytics_path=analytics_path))
 
     def submit(self, client, source="schedule"):
         response = client.post("/monitor", json={"source": source})
@@ -240,3 +244,33 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(len(batch["skipped"]), 2)
             self.assertEqual(len(self.report(client, batch)["jobs"]), 2)
             self.assertEqual(self.live.search.await_count, 28)
+
+    def test_dashboard_updates_after_connectivity_delay_and_batch_completion(self):
+        self.small()
+        self.live.check_connectivity.side_effect = [OFFLINE, ONLINE, ONLINE]
+        self.cached.search.side_effect = lambda q, timeout: self.cached.parse(payload(row(
+            origin=q.origin, destination=q.destination, departure_at=f"{q.day}T08:00:00+08:00",
+        )), q)
+        target = self.root / "export" / "fares.json"
+        day = str(self.now.date())
+        delayed, completed = Event(), Event()
+
+        def capture(*args):
+            publish(*args)
+            monitor = json.loads(target.read_text())["monitor"]
+            if any(j["retry_at"] for j in monitor["pending"]):
+                delayed.set()
+            if day in monitor["reports"] and not monitor["reports"][day]["provisional"]:
+                completed.set()
+
+        with patch("analytics.export.publish", side_effect=capture), self.client(target) as client:
+            batch = self.submit(client)
+            self.assertTrue(delayed.wait(5))
+            self.now += timedelta(minutes=16)
+            self.assertFalse(self.submit(client)["follow"])
+            self.assertTrue(completed.wait(5))
+            data = json.loads(target.read_text())
+            self.assertEqual(data["monitor"]["reports"][day], self.report(client, batch))
+            self.assertEqual(len(data["rows"]), 28)
+            self.assertEqual(len(data["cached"]), 56)
+            self.assertFalse(data["monitor"]["pending"])
