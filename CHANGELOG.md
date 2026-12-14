@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+FlyAway’s original code and workflow definitions are now licensed under [MIT](LICENSE).
+
 ### Automation and reliability
 
 - Split monitoring, report delivery and incident handling into three linked n8n workflows. Route partial coverage, provider degradation, price opportunities and failed monitoring separately.

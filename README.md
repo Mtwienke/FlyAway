@@ -86,4 +86,8 @@ The [original profile](config/profiles.json) preserves my January 7–15, 2027 i
 
 - [Architecture and design decisions](docs/architecture.md) · [Workflow routing and recovery](docs/workflows.md) · [Example notification](docs/example-report.md)
 - [Provider findings](docs/provider.md) · [Quotas, matching and extension points](docs/multi-provider.md) · [Evaluation method and replay](docs/evaluation.md)
-- [Development and tests](CONTRIBUTING.md) · [CI workflow](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md)
+- [Development and tests](CONTRIBUTING.md) · [CI workflow](.github/workflows/ci.yml) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+## License
+
+FlyAway’s original code and n8n workflow definitions are available under the [MIT License](LICENSE). Third-party software, data and services remain subject to [their own terms](THIRD_PARTY_NOTICES.md).
