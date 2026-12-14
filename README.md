@@ -134,18 +134,19 @@ Edit [`config/profiles.json`](config/profiles.json), then `docker compose restar
 
 ## Fare analytics
 
-With the FlyAway search container running, export the saved history and start the independent dashboard:
+With the FlyAway search container running, start the independent dashboard:
 
 ```sh
-python3 analytics/refresh.py
 docker compose -f compose.analytics.yaml up -d --build --wait
 ```
 
-Open [FlyAway Analytics](http://127.0.0.1:8501). The **Travel dates** tab compares the cheapest fares across connections as boxplots and shows coverage for each date. **Connection** shows the cheapest displayed fare by departure date for a selected route and research day, with a €350 reference line. **Compare destinations** shows one line per destination for a selected departure airport. The legend compares each route’s fares with its own earlier averages, matching on departure date. **3D history** shows the selected route across all research days in the departure window. Fares are one-way economy for one adult, in EUR and up to 40 hours, with baggage and checkout totals unverified.
+Open [FlyAway Analytics](http://127.0.0.1:8501). **Daily monitor** shows recent Core and Expansion coverage, pending jobs and Google connectivity retries. During the evaluation, select a Shanghai schedule day to see the same provider results and shadow-budget scores as n8n. The sidebar filters apply to the four fare charts.
 
-The export uses the latest valid discovery response per provider, connection, departure date and Berlin research day. A later successful search that returns no offers replaces an earlier fare that day; an error does not. Coverage counts the connections selected from the recorded search history in the departure window.
+**Travel dates** compares the cheapest fares across connections as boxplots and shows coverage for each date. **Connection** shows the cheapest displayed fare by departure date for a selected route and research day, with a €350 reference line. **Compare destinations** shows one line per destination for a selected departure airport. The legend compares each route’s fares with its own earlier averages, matching on departure date. **3D history** shows the selected route across all research days in the departure window. Fares are one-way economy for one adult, in EUR and up to 40 hours, with baggage and checkout totals unverified.
 
-Re-run `python3 analytics/refresh.py` after searches, or run it from a separate scheduler with `docker` on its `PATH`. Use **Reload snapshot** if the dashboard is already open. The refresh reads SQLite inside the existing search container in read-only mode and atomically replaces `data/analytics/fares.json`. If the refresh fails, the dashboard keeps its previous snapshot. The dashboard mounts only the ignored snapshot directory and can run while searches are stopped.
+Charts use the latest valid discovery response per provider, connection, departure date and Berlin research day. A later valid empty response replaces an earlier fare that day; an error does not. The provider selector keeps live prices separate from each Aviasales market. Cached series appear when a market returns eligible quotes. A monthly indication is plotted on its actual travel date; a gap means no eligible cached quote was observed.
+
+FlyAway publishes `data/analytics/fares.json` at startup and when jobs start, pause for connectivity or finish. Open dashboards check for changes every 15 seconds. The exporter reads SQLite in one read-only transaction and atomically replaces the file. A failed export leaves the previous snapshot available. Streamlit mounts only the snapshot directory, read-only, and can run while searches are stopped. For a manual rebuild use `python3 analytics/refresh.py`. **Reload snapshot** rereads the file without starting searches.
 
 ## Tests and troubleshooting
 

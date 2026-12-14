@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -18,7 +19,7 @@ STATUSES = {
 }
 FARE_HOVER = (
     "<b>%{customdata[0]}</b><br>Departs %{x|%d %b %Y}<br>"
-    "Displayed fare €%{price:,.2f}<br>Research time %{customdata[1]}<br>"
+    "%{customdata[3]} €%{price:,.2f}<br>Research time %{customdata[1]}<br>"
     "Itinerary: %{customdata[2]}<extra></extra>"
 )
 
@@ -28,8 +29,18 @@ def load_snapshot(path: Path, version: int) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@st.fragment(run_every="15s")
+def watch_snapshot(version: int | None):
+    try:
+        current = SNAPSHOT.stat().st_mtime_ns
+    except OSError:
+        return
+    if current != version:
+        st.rerun()
+
+
 def hover_data(rows: pd.DataFrame):
-    return rows[["connection", "research_time", "itinerary_label"]].to_numpy()
+    return rows[["connection", "research_time", "itinerary_label", "price_label"]].to_numpy()
 
 
 def departure_axis(figure: go.Figure, days: pd.Index) -> None:
@@ -43,13 +54,13 @@ def departure_axis(figure: go.Figure, days: pd.Index) -> None:
     figure.update_yaxes(title="Displayed fare (EUR)", tickprefix="€")
 
 
-def show_boxplot(daily: pd.DataFrame, days: pd.Index, route_count: int) -> None:
+def show_boxplot(daily: pd.DataFrame, days: pd.Index, route_count: int, missing: str) -> None:
     st.subheader("Fares across connections")
     priced = daily.dropna(subset=["price_eur"])
     coverage = pd.crosstab(daily["departure_day"], daily["status"]).reindex(
         index=days, columns=list(STATUSES), fill_value=0,
     )
-    coverage["Not searched"] = route_count - coverage.sum(axis=1)
+    coverage[missing] = route_count - coverage.sum(axis=1)
     if priced.empty:
         st.info("No eligible fares for these connections on the selected research day.")
     else:
@@ -81,7 +92,7 @@ def show_boxplot(daily: pd.DataFrame, days: pd.Index, route_count: int) -> None:
         )
 
 
-def show_connection(daily: pd.DataFrame, days: pd.Index) -> None:
+def show_connection(daily: pd.DataFrame, days: pd.Index, missing: str) -> None:
     st.subheader("Fare by departure date")
     daily = daily.set_index("departure_day").reindex(days)
     if daily["price_eur"].notna().any():
@@ -96,7 +107,7 @@ def show_connection(daily: pd.DataFrame, days: pd.Index) -> None:
         st.info("No eligible fare for this connection on the selected research day.")
     with st.expander("Departure dates and search results"):
         details = daily.assign(
-            status=daily["status"].map(STATUSES).fillna("Not searched"),
+            status=daily["status"].map(STATUSES).fillna(missing),
             latest_attempt_state=daily["latest_attempt_state"].fillna("—"),
         )
         st.dataframe(
@@ -110,7 +121,7 @@ def show_connection(daily: pd.DataFrame, days: pd.Index) -> None:
                 "research_time": "Research time (Berlin)",
                 "latest_attempt_state": "Latest attempt",
                 "profile": "Search profile",
-                "search_url": st.column_config.LinkColumn("Search link", display_text="Open in Google Flights"),
+                "search_url": st.column_config.LinkColumn("Search link", display_text="Open search"),
             },
             width="stretch",
         )
@@ -186,25 +197,113 @@ def show_history(route: pd.DataFrame) -> None:
     st.caption("Shows all research days in the current departure window. Missing fares are left blank.")
 
 
-def main() -> None:
-    st.set_page_config(page_title="FlyAway Analytics", layout="wide")
-    st.title("FlyAway Analytics")
-    st.caption(
-        "One-way economy for one adult, up to 40 hours. Displayed fares in EUR; "
-        "baggage and checkout totals are unverified."
-    )
-    st.sidebar.button("Reload snapshot")
-    try:
-        snapshot = load_snapshot(SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
-    except (OSError, ValueError):
-        st.warning("No readable snapshot. Run `python3 analytics/refresh.py` in the FlyAway project.")
-        return
-    st.sidebar.caption(f"Snapshot exported: {snapshot['exported_at'][:16].replace('T', ' ')} UTC")
-    if not snapshot["rows"]:
-        st.info("No completed discovery attempts for one economy adult in EUR have been recorded yet.")
-        return
+def euros(minor):
+    return "—" if minor is None else f"€{minor / 100:,.2f}"
 
-    rows = pd.DataFrame(snapshot["rows"])
+
+def show_latest_live(snapshot, profiles):
+    rows = [r for r in snapshot["rows"] if r["profile"] in profiles]
+    if not rows:
+        return
+    day = max(r["research_day"] for r in rows)
+    st.subheader(f"Latest Fast Flights searches · {day}")
+    summary = []
+    for profile in profiles:
+        batch = [r for r in rows if r["profile"] == profile and r["research_day"] == day]
+        priced = [r for r in batch if r["price_minor"] is not None]
+        best = min(priced, key=lambda r: r["price_minor"], default=None)
+        summary.append({
+            "Profile": profile, "Searched": len(batch), "Priced": len(priced),
+            "Invalid": sum(r["latest_attempt_state"] == "invalid" for r in batch),
+            "Failed": sum(r["latest_attempt_state"] in {"failed", "blocked", "interrupted"} for r in batch),
+            "Lowest": euros(best["price_minor"]) if best else "—",
+            "Connection": f"{best['origin']} → {best['destination']} · {best['departure_day']}" if best else "—",
+        })
+    st.dataframe(summary, hide_index=True, width="stretch")
+    st.caption("Distinct route/date searches on the latest Berlin research day, including catch-ups. "
+               "A failed or invalid response means the fare is unknown.")
+
+
+def show_monitor(snapshot):
+    monitor = snapshot.get("monitor")
+    if not monitor:
+        st.info("No scheduled evaluation is configured in this snapshot.")
+        return
+    zone = ZoneInfo(monitor["timezone"])
+    for pending in monitor["pending"]:
+        label = f"{pending['profile']} · {pending['provider']}"
+        if pending["retry_at"]:
+            retry = datetime.fromisoformat(pending["retry_at"]).astimezone(zone)
+            st.warning(f"{label} · {pending['reason']} · Retry at {retry:%H:%M} {zone}")
+        else:
+            st.info(f"{label} · {pending['state']}")
+    show_latest_live(snapshot, monitor["profiles"])
+    st.subheader("Dual-provider evaluation")
+    budgets = ", ".join(map(str, monitor["budgets"]))
+    st.caption(f"{monitor['start']} – {monitor['end']} · {monitor['time']} {zone} daily · "
+               f"Simulated live budgets: {budgets}. Shadow plans make no extra searches.")
+    reports = monitor["reports"]
+    if not reports:
+        st.info("The first scheduled evaluation report will appear here automatically.")
+        return
+    day = st.selectbox(f"Evaluation day ({zone})", sorted(reports, reverse=True))
+    report = reports[day]
+    if report["provisional"]:
+        st.info("Batch in progress. Comparisons will appear when the remaining jobs finish.")
+        return
+    cached = report["offers"]["cached"]
+    live_col, cache_col, target_col = st.columns(3)
+    live_col.metric("Lowest live fare", euros(report["best_live_minor"]))
+    cache_col.metric("Lowest cached indication", euros(cached[0]["price_minor"] if cached else None))
+    target_col.metric("Live searches within budget", report["live_target_queries"])
+    st.dataframe([{
+        "Profile": job["profile"], "Provider": job["provider"], "Status": job["state"],
+        "Requests": job["coverage"]["provider_requests"],
+        "Valid / planned": f"{job['coverage']['successful']} / {job['coverage']['planned']}",
+        "Empty": job["coverage"]["empty"], "Failed": job["coverage"]["failed"],
+        "Deferred": job["coverage"]["deferred"], "Connection delays": job["connection_delays"],
+    } for job in report["jobs"]], hide_index=True, width="stretch")
+    st.caption("Aviasales counts market/month lookups. Missing cached data does not rule out flights. "
+               "Cached prices are indicative, even when a live price matches.")
+    if report["shadow"]:
+        st.markdown("#### Shadow budgets")
+        st.dataframe([{
+            "Budget": int(budget), "Selected": arm["selected"], "Unknown": arm["unknown"],
+            "Lowest observed": euros(arm["best_minor"]), "Above live minimum": euros(arm["regret_minor"]),
+            "Budget hits": arm["target_queries"], "Missed observed hits": arm["missed_observed_target_queries"],
+        } for budget, arm in report["shadow"].items()], hide_index=True, width="stretch")
+        st.caption("Unknown means the selected lookup had no valid response. Only observed fares are scored.")
+    with st.expander("Consolidated daily report · fares, comparisons and price drops"):
+        st.text(report["text"])
+        for budget, arm in report["shadow"].items():
+            for warning in arm["warnings"]:
+                st.caption(f"Shadow {budget} · {warning}")
+
+
+def show_charts(snapshot, tabs):
+    st.sidebar.subheader("Fare chart filters")
+    series = {}
+    for row in snapshot["rows"] + snapshot.get("cached", []):
+        source = row["provider"]
+        if row.get("market"):
+            source += f" · cached ({row['market']})"
+        series.setdefault(source, []).append(row)
+    if not series:
+        st.sidebar.info("No fare history yet.")
+        return
+    def newest_price(name):
+        return max((r["research_day"] for r in series[name] if r["price_minor"] is not None), default="")
+
+    sources = sorted(series, key=newest_price, reverse=True)
+    sources.sort(key=lambda name: bool(series[name][0].get("market")))
+    provider = st.sidebar.selectbox("Provider", sources)
+    cached = bool(series[provider][0].get("market"))
+    missing = "No cached quote" if cached else "Not searched"
+    if cached:
+        st.sidebar.info("Aviasales · cached prices only. Missing quotes are gaps in the cache.")
+
+    rows = pd.DataFrame(series[provider])
+    rows["price_label"] = "Cached indication" if cached else "Displayed fare"
     rows["connection"] = rows["origin"] + " → " + rows["destination"]
     rows["price_eur"] = pd.to_numeric(rows["price_minor"]) / 100
     rows["itinerary_label"] = rows["flights"].where(rows["flights"] != "", rows["itinerary_id"].str[:12])
@@ -212,24 +311,18 @@ def main() -> None:
         pd.to_datetime(rows["searched_at"], format="ISO8601", utc=True)
         .dt.tz_convert("Europe/Berlin").dt.strftime("%d %b %Y %H:%M %Z")
     )
-    # Default to the provider with the most recent priced history, if there is any.
-    recent = rows.loc[rows["price_eur"].notna()].sort_values("research_day", ascending=False)
-    providers = pd.concat([recent["provider"], rows["provider"]]).unique().tolist()
-    provider = st.sidebar.selectbox("Provider", providers)
-    rows = rows.loc[rows["provider"] == provider]
-
-    first_day = pd.Timestamp(rows["departure_day"].min()).date()
-    last_day = pd.Timestamp(rows["departure_day"].max()).date()
+    first_day = pd.Timestamp(rows["window_start" if cached else "departure_day"].min()).date()
+    last_day = pd.Timestamp(rows["window_end" if cached else "departure_day"].max()).date()
     travel = st.sidebar.date_input(
         "Departure window", value=(first_day, last_day), min_value=first_day, max_value=last_day,
     )
     if len(travel) != 2:
-        st.info("Select the start and end of the departure window.")
+        st.sidebar.info("Select the start and end of the departure window.")
         return
     days = pd.date_range(*travel, name="departure_day").strftime("%Y-%m-%d")
     rows = rows.loc[rows["departure_day"].isin(days)]
     if rows.empty:
-        st.info("No connections have been searched in this departure window.")
+        st.sidebar.info("No connections have been recorded in this departure window.")
         return
     research_days = sorted(rows["research_day"].unique(), reverse=True)
     research_day = st.sidebar.selectbox("Research date (Berlin)", research_days)
@@ -238,21 +331,49 @@ def main() -> None:
     connections = sorted(rows["connection"].unique())
     selected = st.sidebar.multiselect("Boxplot connections", connections, placeholder="All connections")
     box_connections = selected or connections
-    connection = st.sidebar.selectbox("Connection (2D and 3D)", connections)
+    priced = daily.dropna(subset=["price_eur"]).sort_values("price_eur")
+    preferred = priced.loc[priced["origin"] == "XIY"]
+    defaults = preferred if not preferred.empty else priced
+    index = connections.index(defaults.iloc[0]["connection"]) if not defaults.empty else 0
+    connection = st.sidebar.selectbox("Connection (2D and 3D)", connections, index=index)
 
-    box_tab, route_tab, destinations_tab, history_tab = st.tabs(
-        ["Travel dates", "Connection", "Compare destinations", "3D history"],
-    )
+    box_tab, route_tab, destinations_tab, history_tab = tabs
     with box_tab:
-        show_boxplot(daily.loc[daily["connection"].isin(box_connections)], days, len(box_connections))
+        show_boxplot(daily.loc[daily["connection"].isin(box_connections)], days, len(box_connections), missing)
     with route_tab:
-        show_connection(daily.loc[daily["connection"] == connection], days)
+        show_connection(daily.loc[daily["connection"] == connection], days, missing)
     with destinations_tab:
         origins = sorted(rows["origin"].unique())
         origin = st.selectbox("Departure airport", origins, index=origins.index("XIY") if "XIY" in origins else 0)
         show_destination_comparison(rows.loc[rows["origin"] == origin], research_day, days)
     with history_tab:
         show_history(rows.loc[rows["connection"] == connection])
+
+
+def main() -> None:
+    st.set_page_config(page_title="FlyAway Analytics", layout="wide")
+    st.title("FlyAway Analytics")
+    st.caption("One-way economy for one adult, up to 40 hours. Displayed fares in EUR; "
+               "baggage and checkout totals are unverified.")
+    st.sidebar.button("Reload snapshot")
+    version = None
+    try:
+        version = SNAPSHOT.stat().st_mtime_ns
+        snapshot = load_snapshot(SNAPSHOT, version)
+    except (OSError, ValueError):
+        st.warning("Waiting for a readable FlyAway snapshot.")
+        watch_snapshot(version)
+        return
+    watch_snapshot(version)
+    st.sidebar.caption(f"Updated {snapshot['exported_at'][:16].replace('T', ' ')} UTC · automatic refresh")
+    labels = ["Travel dates", "Connection", "Compare destinations", "3D history"]
+    if snapshot.get("monitor"):
+        monitor, *charts = st.tabs(["Daily monitor", *labels])
+        with monitor:
+            show_monitor(snapshot)
+    else:
+        charts = st.tabs(labels)
+    show_charts(snapshot, charts)
 
 
 if __name__ == "__main__":
