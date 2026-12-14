@@ -30,19 +30,26 @@ def job_targets(job: sqlite3.Row) -> list[Query] | None:
     return [query for query in targets if query.day >= today]
 
 
+def discovery_outcomes(rows):
+    """Reduce ordered attempts to one outcome per query, including paginated responses."""
+    discovery = {}
+    for row in rows:
+        if row["kind"] == "discovery":
+            previous = discovery.get(row["query"])
+            if row["state"] == "empty" and previous and previous["state"] == "results":
+                continue  # End of pagination, earlier pages contained valid results.
+            discovery[row["query"]] = row
+    return discovery
+
+
 def coverage(store: Store, job: sqlite3.Row) -> tuple[dict, list[dict]]:
     profile, origins, destinations, today = job_scope(job)
     with store.connect() as conn:
         rows = list(conn.execute(
             "SELECT query,kind,state,request_sent,error FROM attempts WHERE job=? ORDER BY id", (job["id"],),
         ))
-    discovery = {}
-    for row in rows:
-        if row["kind"] == "discovery":
-            if row["state"] == "empty" and discovery.get(row["query"]) == "results":
-                continue  # End of pagination, earlier pages contained valid results.
-            discovery[row["query"]] = row["state"]
-    counts = Counter(discovery.values())
+    discovery = discovery_outcomes(rows)
+    counts = Counter(row["state"] for row in discovery.values())
     successes = sum(counts[status] for status in SUCCESS)
     errors = Counter((row["state"], row["error"]) for row in rows if row["error"])
     targets = job_targets(job)

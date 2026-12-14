@@ -15,7 +15,7 @@ RESEARCH_ZONE = ZoneInfo("Europe/Berlin")
 # Keep the newest attempt's status as well as the response used for pricing.
 DISCOVERY = """
 WITH discovery AS (
-    SELECT a.id, a.state, a.finished_at, j.profile, j.provider, j.id AS job_id,
+    SELECT a.id, a.query, a.state, a.finished_at, j.profile, j.provider, j.id AS job_id,
            json_extract(j.snapshot, '$.profile.budget') AS budget,
            json_extract(j.snapshot, '$.profile.positioning_costs.' || json_extract(q.data, '$.origin')) AS positioning,
            json_extract(q.data, '$.origin') AS origin,
@@ -78,11 +78,11 @@ WHERE a.position = 1 AND a.market IS NULL AND a.through_day IS NULL
 ORDER BY a.provider, a.research_day, a.departure_day, a.origin, a.destination
 """
 
-# A month lookup is evidence only for dates actually returned. Keep independent
-# market series; never turn a missing indication into a live "empty" result.
+# A month lookup is evidence only for dates actually returned. Include every
+# successful page of the winning search, even if its final page was empty.
 CACHED_FARES = DISCOVERY + """
 , indications AS (
-    SELECT a.provider, a.market, a.profile, a.job_id, a.id AS attempt_id, a.origin, a.destination, a.budget, a.positioning,
+    SELECT a.provider, a.market, a.profile, a.job_id, p.id AS attempt_id, a.origin, a.destination, a.budget, a.positioning,
            a.departure_day AS window_start, coalesce(a.through_day, a.departure_day) AS window_end,
            json_extract(o.data, '$.departure_day') AS departure_day, a.research_day, a.latest_attempt_state,
            o.retrieved_at AS searched_at, 'priced' AS status, o.base_minor AS price_minor, o.itinerary AS itinerary_id,
@@ -93,8 +93,12 @@ CACHED_FARES = DISCOVERY + """
                             json_extract(o.data, '$.departure_day')
                ORDER BY o.base_minor, json_extract(o.data, '$.duration_minutes'), o.id
            ) AS price_rank
-    FROM ranked a JOIN observations o ON o.attempt = a.id
-    WHERE a.position = 1 AND a.market IS NOT NULL AND a.state = 'results'
+    FROM ranked a
+    LEFT JOIN {usage} u ON u.attempt = a.id
+    JOIN attempts p ON p.job = a.job_id AND p.query = a.query AND p.kind = 'discovery' AND p.state = 'results'
+        AND (p.id = a.id OR (u.page > 1 AND p.id < a.id AND research_day(p.finished_at) = a.research_day))
+    JOIN observations o ON o.attempt = p.id
+    WHERE a.position = 1 AND a.market IS NOT NULL AND a.state IN ('results', 'empty')
       AND o.currency = 'EUR' AND o.base_minor > 0 AND json_extract(o.data, '$.indicative') = 1
       AND json_extract(o.data, '$.duration_minutes') BETWEEN 1 AND 2400
       AND json_extract(o.data, '$.origin') = a.origin AND json_extract(o.data, '$.destination') = a.destination
@@ -135,7 +139,10 @@ def snapshot(path: Path, config=None) -> dict:
         db.create_function("research_day", 1, berlin_day, deterministic=True)
         db.execute("BEGIN")
         rows = [dict(row) for row in db.execute(DAILY_FARES)]
-        cached = [dict(row) for row in db.execute(CACHED_FARES)]
+        # Older snapshots predate the per-request ledger and only support single pages.
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        usage = "request_usage" if version >= 3 else "(SELECT id AS attempt, 1 AS page FROM attempts)"
+        cached = [dict(row) for row in db.execute(CACHED_FARES.format(usage=usage))]
         monitor = monitoring(db, config) if config and config.evaluation else None
 
     for row in rows + cached:

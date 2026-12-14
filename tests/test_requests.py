@@ -11,11 +11,13 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
+from analytics.export import snapshot
 from flyaway.api import create_app
 from flyaway.aviasales import Aviasales
 from flyaway.config import Limits, ProviderConfig, load_config
 from flyaway.models import Outcome, SearchResponse
-from flyaway.providers import Registry, existing
+from flyaway.monitoring import consolidated
+from flyaway.providers import Capability, Registry, existing
 from flyaway.requests import Deferred, usage
 from flyaway.runner import Execution
 from flyaway.store import Store, utcnow
@@ -37,9 +39,10 @@ class Reservations(unittest.TestCase):
         self.q = query(day=p.date_from)
         self.store.initialize(self.cfg, airports)
 
-    def start(self, adapter="aviasales", variants=None):
+    def start(self, adapter="aviasales", variants=None, capabilities=()):
         snapshot = dict(profile=self.p.model_dump(mode="json"), origins=["CAN"], destinations=["MUC"],
-                        timezone="UTC", as_of=str(utcnow().date()), variants=variants or [{}])
+                        timezone="UTC", as_of=str(utcnow().date()), variants=variants or [{}],
+                        capabilities=capabilities)
         self.store.start_job("january-expansion", adapter, snapshot, "manual")
         return self.store.next_job()
 
@@ -90,15 +93,23 @@ class Reservations(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0], 5)
 
     def test_pages_each_reserve_and_empty_page_stops(self):
-        api = Aviasales("placeholder", {"pages": 3, "limit": 1}, transport=httpx.MockTransport(
-            lambda req: httpx.Response(200, content=payload(row(departure_at=f"{self.q.day}T10:00:00Z"))
-                                       if req.url.params["page"] == "1" else payload())))
+        def page(req):
+            number = int(req.url.params["page"])
+            body = payload(row(departure_at=f"{self.q.day}T10:00:00Z", price=300 + number)) if number < 3 else payload()
+            return httpx.Response(200, content=body)
+
+        api = Aviasales("placeholder", {"pages": 4, "limit": 1}, transport=httpx.MockTransport(page))
         entry = api.registration(ProviderConfig(enabled=True, limits={"per_second": None}))
-        job = self.start(variants=entry.variants(self.p))
-        asyncio.run(Execution(self.store, job, entry, True).run())
+        job = self.start(variants=entry.variants(self.p), capabilities=[Capability.CACHED])
+        self.store.finish_job(job["id"], *asyncio.run(Execution(self.store, job, entry, True).run()))
         with self.store.connect() as db:
-            self.assertEqual([r[0] for r in db.execute("SELECT page FROM request_usage ORDER BY attempt")], [1, 2])
+            self.assertEqual([r[0] for r in db.execute("SELECT page FROM request_usage ORDER BY attempt")], [1, 2, 3])
             self.assertIsNone(self.store.raw(1))
+        report = consolidated(self.store, [self.store.job(job["id"])])
+        self.assertEqual(report["jobs"][0]["coverage"]["results"], 1)
+        self.assertEqual([r["price_minor"] for r in report["offers"]["cached"]], [30100, 30200])
+        self.assertIsNone(report["best_live_minor"])
+        self.assertEqual([r["price_minor"] for r in snapshot(self.store.path)["cached"]], [30100])
 
     def test_independent_provider_jobs_and_circuit_breaker(self):
         broken = FixtureProvider(TimeoutError("secret"))

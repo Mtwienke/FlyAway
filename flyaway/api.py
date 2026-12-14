@@ -21,7 +21,7 @@ from .fast_flights_provider import FastFlights
 from .models import Provider, Query, digest
 from .monitoring import consolidated, daily_scopes
 from .providers import Capability, Registry, build_registry
-from .report import TERMINAL, coverage, job_scope, job_targets, planned_count, results
+from .report import TERMINAL, coverage, discovery_outcomes, job_scope, job_targets, planned_count, results
 from .requests import usage
 from .runner import worker
 from .search import plan
@@ -525,14 +525,11 @@ def create_app(
             key = query.key(job["provider"], job["profile"])
             history = progress.get(query)
             tried = attempts.get(key, [])
-            states = [attempt["state"] for attempt in tried if attempt["kind"] == "discovery"]
-            state = states[-1] if states else "deferred"
-            if state == "empty" and "results" in states:
-                state = "results"
+            outcome = discovery_outcomes(tried).get(key)
             items.append({
                 "id": key, "query": query, "last_attempt": history.last_attempt if history else None,
                 "last_success": history.last_success if history else None,
-                "state": state,
+                "state": outcome["state"] if outcome else "deferred",
                 "attempts": tried,
                 "decisions": decisions.get(key, {"why": "outside recorded shortlist or not planned"}),
             })

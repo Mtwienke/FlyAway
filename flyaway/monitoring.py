@@ -8,7 +8,7 @@ from datetime import UTC, datetime, time
 
 from .models import Money, Verification, parse_money
 from .providers import Capability
-from .report import TERMINAL, coverage, job_scope, offer_rows, planned_count
+from .report import TERMINAL, coverage, discovery_outcomes, job_scope, offer_rows, planned_count
 from .store import utcnow
 
 
@@ -118,9 +118,9 @@ def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
             unscored.append(job["profile"])
         counts, errors = coverage(store, job)
         with store.connect() as db:
-            attempts = {r["query"]: r for r in db.execute(
-                "SELECT a.query,a.state,q.data FROM attempts a JOIN queries q ON q.id=a.query "
-                "WHERE a.job=? AND a.kind='discovery' ORDER BY a.id", (job["id"],))}
+            attempts = discovery_outcomes(db.execute(
+                "SELECT a.query,a.kind,a.state,q.data FROM attempts a JOIN queries q ON q.id=a.query "
+                "WHERE a.job=? ORDER BY a.id", (job["id"],)))
             if not is_cache:
                 for key, attempt in attempts.items():
                     if attempt["state"] in {"results", "empty"}:
