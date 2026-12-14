@@ -1,0 +1,15 @@
+[
+  {
+    "id": "FlyAwayMailpit",
+    "name": "Demo inbox",
+    "type": "smtp",
+    "data": {
+      "host": "mailpit",
+      "port": 1025,
+      "secure": false,
+      "disableStartTls": true,
+      "user": "",
+      "password": ""
+    }
+  }
+]

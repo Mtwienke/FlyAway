@@ -1,0 +1,70 @@
+name: flyaway-demo
+services:
+  flyaway:
+    build: .
+    init: true
+    command: ["uvicorn", "demo.server:server", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./demo:/app/demo:ro
+      - ./config/airports.csv:/catalogue.csv:ro
+      - demo-data:/data
+      - snapshots:/snapshot
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 3s
+      retries: 20
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.5.4@sha256:711ef4abc9c40831af146ee4ee462761af299e24b204d05544f1f95acb325da2
+    init: true
+    networks: [default, local-ui]
+    entrypoint: ["/bin/sh", "/demo/start-n8n.sh"]
+    environment:
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      N8N_EDITOR_BASE_URL: http://localhost:5680/
+      WEBHOOK_URL: http://localhost:5680/
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+    ports:
+      - "127.0.0.1:5680:5678"
+    volumes:
+      - demo-n8n:/home/node/.n8n
+      - ./demo:/demo:ro
+      - ./n8n/demo:/graphs:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r=>process.exit(r.ok?0:1))"]
+      interval: 4s
+      retries: 40
+    depends_on:
+      flyaway:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+  analytics:
+    build: ./analytics
+    networks: [local-ui]
+    ports:
+      - "127.0.0.1:8502:8501"
+    volumes:
+      - snapshots:/snapshot:ro
+    depends_on:
+      flyaway:
+        condition: service_healthy
+  mailpit:
+    networks: [local-ui]
+    image: axllent/mailpit:v1.27.8@sha256:6abc8e633df15eaf785cfcf38bae48e66f64beecdc03121e249d0f9ec15f0707
+    ports:
+      - "127.0.0.1:8026:8025"
+volumes:
+  demo-data:
+  demo-n8n:
+  snapshots:
+networks:
+  default:
+    internal: true
+  local-ui: {}

@@ -1,0 +1,210 @@
+{
+  "id": "FlyAwayErrors",
+  "name": "FlyAway DEMO · Error handler",
+  "active": false,
+  "nodes": [
+    {
+      "id": "ba16f5b0-7168-5a6d-9f55-9501141dc704",
+      "name": "Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "76e4cc01-1f7d-5b10-acd3-82ffc09331d8",
+      "name": "Operator Incident",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "08feda0c-a813-5569-b3bc-b595be12f91b",
+              "name": "incident",
+              "type": "string",
+              "value": "={{ `FlyAway · ${$json.workflow?.name ?? 'Monitoring'} · execution ${$json.execution?.id ?? 'trigger'} · ${$json.execution?.lastNodeExecuted ?? 'startup'} failed. Inspect n8n and /outbox.` }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a3a602f1-584e-5396-b8da-2dbe5ce3ba6c",
+      "name": "Technical Failure?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "87b2cda0-4065-5e01-87b5-c9cf7901e0e5",
+              "leftValue": "={{ $json.execution?.lastNodeExecuted !== 'Monitoring Failed' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "abe93510-499c-574f-8aaa-ccc1e098cc97",
+      "name": "Operator Settings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        0
+      ],
+      "parameters": {
+        "url": "http://flyaway:8000/monitor-delivery",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "0ea788b5-9757-5139-958b-9822e27b4e27",
+      "name": "Notify Operator",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.email_from }}",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ 'FlyAway · operator action required' }}",
+        "emailFormat": "text",
+        "text": "={{ $('Operator Incident').first().json.incident }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "FlyAwayMailpit",
+          "name": "Demo inbox"
+        }
+      }
+    },
+    {
+      "id": "970054c1-d8d9-54fc-a350-eb600643e8ba",
+      "name": "Already Notified",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        680,
+        190
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "348bc1bb-ef3b-57be-9568-7b628321dc79",
+      "name": "Incident response",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -250
+      ],
+      "parameters": {
+        "content": "### Incident response\nAutomatic executions only. Send a short reference, not the upstream payload.",
+        "width": 650,
+        "height": 140,
+        "color": 3
+      }
+    }
+  ],
+  "connections": {
+    "Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Operator Incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operator Incident": {
+      "main": [
+        [
+          {
+            "node": "Technical Failure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Technical Failure?": {
+      "main": [
+        [
+          {
+            "node": "Operator Settings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Notified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operator Settings": {
+      "main": [
+        [
+          {
+            "node": "Notify Operator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "executionTimeout": 120,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  }
+}
