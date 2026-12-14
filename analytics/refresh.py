@@ -15,11 +15,13 @@ def refresh() -> None:
         with NamedTemporaryFile(dir=EXPORT_DIR, prefix=".fares-", delete=False) as output:
             temporary = Path(output.name)
             try:
-                with Path(__file__).with_name("export.py").open("rb") as source:
-                    subprocess.run(
-                        ["docker", "compose", "-f", "compose.yaml", "exec", "-T", "flyaway", "python", "-"],
-                        cwd=ROOT, stdin=source, stdout=output, check=True,
-                    )
+                # The checkout can be ahead of the deployed schema and API.
+                # Run the worker's own exporter, just like its automatic refresh.
+                subprocess.run(
+                    ["docker", "compose", "-f", "compose.yaml", "exec", "-T", "flyaway",
+                     "python", "-m", "analytics.export"],
+                    cwd=ROOT, stdout=output, check=True,
+                )
                 output.close()
                 temporary.chmod(0o644)  # Readable by the dashboard container's user.
                 temporary.replace(SNAPSHOT)
