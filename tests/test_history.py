@@ -52,7 +52,7 @@ class HistoryTests(unittest.TestCase):
         store.prune(load_config(CONFIG)[0].retention)
         with readonly(path) as db:
             after = inventory(db)
-            self.assertEqual(after["version"], 3)
+            self.assertEqual(after["version"], 4)
             self.assertEqual(db.execute("SELECT provider FROM observation_sources").fetchone()[0], provider)
             for name, old in before["tables"].items():
                 if name != "queries":  # rotation cache can expire

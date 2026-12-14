@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import UTC, datetime, time
 
-from .models import Money
+from .models import Money, Verification, parse_money
 from .providers import Capability
 from .report import TERMINAL, coverage, job_scope, offer_rows, planned_count
 from .store import utcnow
@@ -58,7 +58,25 @@ def _fare_lines(title, rows, currency):
     return lines
 
 
-def consolidated(store, jobs):
+def outcome(jobs, skipped):
+    states = {job["state"] for job in jobs}
+    if not jobs:
+        if not skipped:
+            return "skipped"
+        if all(reason.endswith(": expired") for reason in skipped):
+            return "expired"
+        return "blocked" if any(reason.endswith(": provider_paused") for reason in skipped) else "failed"
+    if states == {"expired"}:
+        return "expired"
+    unavailable = {"blocked", "failed", "interrupted", "expired"}
+    if not any(j["coverage"]["successful"] for j in jobs):
+        return "blocked" if "blocked" in states else "failed"
+    if skipped or states & unavailable or any(not j["coverage"]["successful"] for j in jobs):
+        return "degraded"
+    return "completed" if states == {"completed"} else "partial"
+
+
+def consolidated(store, jobs, *, skipped=(), day=None, evaluation=False):
     """Score only the same job's actual responses. Never borrow tomorrow's evidence."""
     states = {j["id"]: j["state"] for j in jobs}
     pending = [j for j in jobs if j["state"] not in TERMINAL]
@@ -69,6 +87,13 @@ def consolidated(store, jobs):
             delay = (datetime.fromisoformat(min(retries.values())) - utcnow()).total_seconds()
             poll = max(poll, min(900, math.ceil(delay)))
         return {"provisional": True, "states": states, "retry_at": retries, "poll_seconds": poll}
+    skipped = list(skipped)
+    if not jobs:
+        status = outcome([], skipped)
+        return {"provisional": False, "day": day, "status": status, "states": {}, "jobs": [],
+                "skipped": skipped, "shadow": {}, "live_target_queries": 0, "best_live_minor": None,
+                "signals": {}, "offers": {"live": [], "cached": []},
+                "text": "\n".join([f"FlyAway · {day} · {status}", *skipped])}
     currency = job_scope(jobs[0])[0].currency
     lines = ["FlyAway · consolidated monitoring", "Displayed prices; verify baggage, availability and checkout."]
     summaries, live, cached, valid, targets = [], [], [], set(), set()
@@ -76,15 +101,18 @@ def consolidated(store, jobs):
     warnings = defaultdict(set)
     top = defaultdict(list)
     completed_routes = set()
-    day = json.loads(jobs[0]["snapshot"])["as_of"]
+    first = json.loads(jobs[0]["snapshot"])
+    day = day or first.get("evaluation", {}).get("day", first["as_of"])
     lines[0] += f" · {day}"
+    unscored, verified, drops = [], [], []
     for job in jobs:
         snapshot = json.loads(job["snapshot"])
-        day = snapshot.get("evaluation", {}).get("day", day)
         profile = job_scope(job)[0]
         if profile.currency != currency:
             raise ValueError("A consolidated comparison requires one currency")
         is_cache = Capability.CACHED in snapshot.get("capabilities", [])
+        if evaluation and not is_cache and "shares" not in snapshot.get("evaluation", {}):
+            unscored.append(job["profile"])
         counts, errors = coverage(store, job)
         with store.connect() as db:
             attempts = {r["query"]: r for r in db.execute(
@@ -110,6 +138,7 @@ def consolidated(store, jobs):
         offers, returned = offer_rows(store, job, profile)
         delays = snapshot.get("connection", {}).get("deferrals", 0)
         summaries.append({"id": job["id"], "profile": job["profile"], "provider": job["provider"],
+                          "mode": "cached" if is_cache else "live", "source": job["source"],
                           "state": job["state"], "reason": job["reason"], "coverage": counts,
                           "rows": returned, "errors": errors, "connection_delays": delays})
         lines.append(f"{job['profile']} · {job['provider']}: {counts['provider_requests']} requests, "
@@ -130,6 +159,11 @@ def consolidated(store, jobs):
             (cached if is_cache else live).append(item)
             if not is_cache and item["base_below_budget"]:
                 targets.add((job["id"], item["query_id"]))
+                if item["verification"] == Verification.VERIFIED and profile.notifications.verified_alerts:
+                    verified.append(item)
+            threshold = parse_money(profile.notifications.material_price_change, profile.currency).minor
+            if not is_cache and (item["base_change_minor"] or 0) <= -max(1, threshold):
+                drops.append(item)
 
     def key(item):
         o = item["offer"]
@@ -158,7 +192,11 @@ def consolidated(store, jobs):
         lines.extend(_fare_lines(labels[name], rows, currency))
     best = live[0]["base_minor"] if live else None
     shadows = {}
-    for budget, selected in sorted(arms.items()):
+    # A full-budget comparison would be biased if one profile was searched
+    # manually before its shadow decisions existed.
+    if unscored:
+        lines.append("Shadow comparison unavailable: reused unscored live work for " + ", ".join(unscored))
+    for budget, selected in sorted(arms.items()) if not unscored else ():
         matches = [i for i in live if (i["job_id"], i["query_id"]) in selected]
         lowest = matches[0]["base_minor"] if matches else None
         shadows[budget] = {
@@ -171,7 +209,12 @@ def consolidated(store, jobs):
         lines.append(f"Shadow {budget}: {len(selected)} selected, {len(selected - valid)} unknown, "
                      f"{len(selected & targets)}/{len(targets)} observed budget hits · best {price}")
         lines.append("  " + ", ".join(top[budget]))
+    status = outcome(summaries, skipped)
+    lines.insert(1, f"Monitoring: {status}")
+    lines.extend(skipped)
     return {"provisional": False, "day": day, "states": states, "currency": currency, "jobs": summaries,
+            "status": status, "skipped": skipped, "unscored_profiles": unscored,
+            "signals": {"verified": len(verified), "material_drops": len(drops)},
             "offers": highlights, "offer_counts": {k: len(v) for k, v in sections.items()},
             "comparisons": Counter(i["recheck"] or "unchecked" for i in cached),
             "live_target_queries": len(targets), "best_live_minor": best, "shadow": shadows, "text": "\n".join(lines)}

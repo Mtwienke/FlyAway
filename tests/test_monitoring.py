@@ -242,8 +242,74 @@ class MonitorTests(unittest.TestCase):
         with self.client() as client:
             batch = self.submit(client)
             self.assertEqual(len(batch["skipped"]), 2)
-            self.assertEqual(len(self.report(client, batch)["jobs"]), 2)
+            report = self.report(client, batch)
+            self.assertEqual(report["status"], "degraded")
+            self.assertEqual(len(report["jobs"]), 2)
             self.assertEqual(self.live.search.await_count, 28)
+
+    def test_completed_work_survives_lost_poll_and_has_one_delivery_claim(self):
+        self.small()
+        with self.client() as client:
+            batch = self.submit(client)
+            report = self.report(client, batch)
+            self.assertEqual(report["status"], "completed")
+        with self.client() as client:
+            again = self.submit(client)
+            self.assertFalse(again["follow"])
+            self.assertTrue(again["recover"])
+            self.assertEqual(self.report(client, again), report)
+            path = batch["report_path"]
+            token = client.post(path + "/claim").json()["claim"]
+            self.assertTrue(token)
+            self.assertFalse(client.post(path + "/claim").json()["claimed"])
+            self.assertFalse(self.submit(client)["recover"])
+            data = {"status": "delivered", "claim": token}
+            for _ in range(2):
+                self.assertEqual(client.post(path + "/outcome", json=data).status_code, 200)
+            self.assertEqual(client.post(path + "/outcome", json={**data, "status": "failed"}).status_code, 409)
+            self.assertFalse(self.submit(client)["recover"])
+            self.assertEqual(client.get("/outbox").json(), [])
+            self.assertEqual((self.live.search.await_count, self.cached.search.await_count), (28, 56))
+
+    def test_failed_or_uncertain_delivery_requires_resolution(self):
+        self.small()
+        with self.client() as client:
+            batch = self.submit(client)
+            self.report(client, batch)
+            path = batch["report_path"]
+            token = client.post(path + "/claim").json()["claim"]
+            client.post(path + "/outcome", json={"claim": token, "status": "failed"}).raise_for_status()
+            self.assertFalse(self.submit(client)["recover"])
+            self.assertEqual(client.get("/outbox").json()[0]["status"], "failed")
+            client.post(path + "/resolve", json={"status": "pending"}).raise_for_status()
+            self.assertTrue(self.submit(client)["recover"])
+            self.assertNotEqual(client.post(path + "/claim").json()["claim"], token)
+            self.assertEqual(client.post(path + "/outcome", json={"claim": token, "status": "delivered"}).status_code, 409)
+
+    def test_before_schedule_manual_search_is_reused_and_not_scored_retroactively(self):
+        self.small()
+        with self.client() as client:
+            self.now -= timedelta(minutes=45)
+            self.report(client, self.submit(client, "manual"))
+            self.now += timedelta(minutes=45)
+            report = self.report(client, self.submit(client))
+            self.assertEqual(len(report["jobs"]), 4)
+            self.assertEqual(report["unscored_profiles"], self.config.evaluation.profiles)
+            self.assertEqual(report["shadow"], {})
+            self.assertEqual(self.live.search.await_count, 28)
+            self.assertEqual(report, client.get("/evaluation/results").json()[str(self.now.date())])
+            target = self.root / "manual.json"
+            publish(self.database, target, self.config)
+            self.assertEqual(report, json.loads(target.read_text())["monitor"]["reports"][str(self.now.date())])
+
+    def test_no_valid_responses_or_expired_dates_are_not_success(self):
+        self.small()
+        self.registry.entries["aviasales"].limits.circuit_failures = 0
+        self.live.search.return_value = self.cached.search.return_value = SearchResponse([], Outcome.INVALID)
+        with self.client() as client:
+            self.assertEqual(self.report(client, self.submit(client))["status"], "failed")
+            self.now += timedelta(days=120)
+            self.assertEqual(self.report(client, self.submit(client))["status"], "expired")
 
     def test_dashboard_updates_after_connectivity_delay_and_batch_completion(self):
         self.small()

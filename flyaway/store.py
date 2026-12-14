@@ -94,9 +94,12 @@ class Store:
         with self.connect(write=True) as conn:
             conn.execute("UPDATE attempts SET raw_gzip=NULL WHERE started_at<? AND raw_gzip IS NOT NULL", (raw_cutoff,))
             conn.execute("DELETE FROM notifications WHERE created_at<?", (history_cutoff,))
+            conn.execute("DELETE FROM monitor_batches WHERE updated_at<? AND status='delivered'", (history_cutoff,))
             # Deleting jobs cascades through attempts to original observations.
             conn.execute("DELETE FROM jobs WHERE finished_at<? AND NOT EXISTS "
-                         "(SELECT 1 FROM attempts WHERE job=jobs.id)", (history_cutoff,))
+                         "(SELECT 1 FROM attempts WHERE job=jobs.id) AND NOT EXISTS "
+                         "(SELECT 1 FROM monitor_batches b,json_each(b.jobs) j "
+                         "WHERE json_extract(j.value,'$.id')=jobs.id)", (history_cutoff,))
             conn.execute("UPDATE queries SET last_price=NULL WHERE last_success<? AND last_price IS NOT NULL", (history_cutoff,))
 
     def start_job(

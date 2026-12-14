@@ -13,7 +13,7 @@ from .audit import inventory, readonly
 from .matching import record_source
 from .models import Offer, Query
 
-VERSION = 3
+VERSION = 4
 
 
 def _index_history(db):
@@ -86,7 +86,7 @@ def initialize(path: Path):
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version == VERSION:
             return
-        if version not in (1, 2):
+        if version not in (1, 2, 3):
             raise ValueError(f"Unsupported database version {version}")
         folder = Path(tempfile.mkdtemp(dir=path.parent, prefix=f"backup-v{version}-"))
         original = folder / "before.sqlite"

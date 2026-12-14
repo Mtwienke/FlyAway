@@ -3,8 +3,7 @@ import json
 import os
 import sqlite3
 import sys
-from collections import defaultdict
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -109,37 +108,20 @@ def berlin_day(timestamp: str) -> str:
     return datetime.fromisoformat(timestamp).astimezone(RESEARCH_ZONE).date().isoformat()
 
 
-class SnapshotReader:
-    """Run the same daily report as n8n inside the export's read-only transaction."""
-
-    def __init__(self, db):
-        self.db = db
-
-    def connect(self):
-        return nullcontext(self.db)
-
-
 def monitoring(db, config):
-    from flyaway.monitoring import consolidated
+    from flyaway.batches import evaluation_reports
 
     trial = config.evaluation
     schedule = config.default_schedule
-    days = defaultdict(list)
-    for job in db.execute(
-        "SELECT * FROM jobs WHERE json_extract(snapshot,'$.evaluation.day') BETWEEN ? AND ? ORDER BY created_at",
-        (str(trial.start), str(trial.end)),
-    ):
-        days[json.loads(job["snapshot"])["evaluation"]["day"]].append(job)
     pending = [dict(r) for r in db.execute("""
         SELECT profile,provider,state,reason,json_extract(snapshot,'$.connection.retry_at') AS retry_at
         FROM jobs WHERE state IN ('queued','running') ORDER BY created_at
     """)]
-    reader = SnapshotReader(db)
     return {
         "start": str(trial.start), "end": str(trial.end), "profiles": trial.profiles,
         "timezone": schedule.timezone, "time": schedule.daily_time.strftime("%H:%M"),
         "budgets": trial.shadow_budgets, "pending": pending,
-        "reports": {day: consolidated(reader, jobs) for day, jobs in days.items()},
+        "reports": evaluation_reports(db, trial),
     }
 
 

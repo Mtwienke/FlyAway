@@ -14,10 +14,11 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Query as Param, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import batches
 from .browser_provider import FastFlightsPlaywright
 from .config import Code, Profile, load_config
 from .fast_flights_provider import FastFlights
-from .models import Provider, Query
+from .models import Provider, Query, digest
 from .monitoring import consolidated, daily_scopes
 from .providers import Capability, Registry, build_registry
 from .report import TERMINAL, coverage, job_scope, job_targets, planned_count, results
@@ -41,6 +42,15 @@ class DailyJobRequest(BaseModel, extra="forbid"):
 
 class MonitorRequest(BaseModel, extra="forbid"):
     source: Literal["manual", "schedule"]
+
+
+class Receipt(BaseModel, extra="forbid"):
+    claim: str
+    status: Literal["delivered", "failed"]
+
+
+class Resolution(BaseModel, extra="forbid"):
+    status: Literal["delivered", "pending"]
 
 
 class SearchTarget(BaseModel, frozen=True, extra="forbid"):
@@ -97,6 +107,7 @@ def create_app(
             app.state.airports = airports
             app.state.wake = asyncio.Event()
             changed = asyncio.Event()
+            app.state.changed = changed
             publisher = None
             if analytics_path:
                 changed.set()
@@ -271,11 +282,25 @@ def create_app(
         now = utcnow().astimezone(zone)
         scheduled = request.source == "schedule"
         if scheduled and now.time() < schedule.daily_time:
-            return {"follow": False, "reason": "not_due"}
+            return {"follow": False, "recover": False, "reason": "not_due", "status": "skipped"}
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
         snapshots = {name: job_snapshot(find_profile(name)[1]) for name in trial.profiles}
+        active = scheduled and trial.start <= now.date() <= trial.end
+        scope_id = digest([str(now.date()), request.source, provider.identifier, snapshots, active])
+        previous = {}
+        if scheduled:
+            with store.connect() as db:
+                batch = batches.latest(db, scope_id)
+                if batch:
+                    if not json.loads(batch["skipped"]):
+                        app.state.wake.set()
+                        return batches.catch_up(db, batch)
+                    previous = {(j["profile"], j["provider"]): j for j in json.loads(batch["jobs"])}
         submitted, skipped = [], []
         for name, adapter, scope in daily_scopes(trial, snapshots, now.date(), zone, provider.identifier, scheduled):
+            if (name, adapter) in previous:
+                submitted.append({**previous[name, adapter], "created": False, "reuse_reason": "existing_batch"})
+                continue
             if scope["as_of"] > scope["profile"]["date_through"]:
                 skipped.append(f"{name}/{adapter}: expired")
                 continue
@@ -292,8 +317,51 @@ def create_app(
                 submitted.append({"profile": name, "provider": adapter, **result})
             else:
                 skipped.append(f"{name}/{adapter}: {result['reuse_reason']}")
-        return {"follow": any(j["created"] or not scheduled for j in submitted), "jobs": submitted,
-                "skipped": skipped, "report_path": "/monitor/" + ",".join(j["id"] for j in submitted)}
+        result = batches.remember(store, scope_id, now.date(), request.source, active, submitted, skipped)
+        if result["follow"]:
+            app.state.changed.set()
+        return result
+
+    def find_batch(db, batch_id):
+        batch = db.execute("SELECT * FROM monitor_batches WHERE id=?", (batch_id,)).fetchone()
+        if not batch:
+            raise HTTPException(404, "Unknown report")
+        return batch
+
+    @app.get("/batches/{batch_id}")
+    def batch_report(batch_id: str):
+        with store.connect() as db:
+            db.execute("BEGIN")
+            return batches.report(db, find_batch(db, batch_id))
+
+    @app.post("/batches/{batch_id}/claim")
+    def claim_report(batch_id: str):
+        with store.connect(write=True) as db:
+            return batches.claim(db, find_batch(db, batch_id))
+
+    @app.post("/batches/{batch_id}/outcome")
+    def delivery_outcome(batch_id: str, receipt: Receipt):
+        with store.connect(write=True) as db:
+            if not batches.acknowledge(db, batch_id, receipt.claim, receipt.status):
+                raise HTTPException(409, "Unknown claim or conflicting delivery outcome")
+        return {"status": receipt.status}
+
+    @app.get("/outbox")
+    def outbox():
+        with store.connect() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,day,source,status,updated_at FROM monitor_batches WHERE status!='delivered' ORDER BY rowid"
+            )]
+
+    @app.post("/batches/{batch_id}/resolve")
+    def resolve_delivery(batch_id: str, resolution: Resolution):
+        """Operator action after checking SMTP receipts; never infer non-delivery from a timeout."""
+        with store.connect(write=True) as db:
+            if not db.execute("UPDATE monitor_batches SET status=?,claim=NULL,updated_at=? "
+                              "WHERE id=? AND status IN ('failed','claimed')",
+                              (resolution.status, utcnow().isoformat(), batch_id)).rowcount:
+                raise HTTPException(409, "No uncertain or failed claim to resolve")
+        return {"status": resolution.status}
 
     @app.get("/monitor/{job_ids}")
     def monitor_report(job_ids: str):
@@ -308,10 +376,10 @@ def create_app(
 
     @app.get("/evaluation/results")
     def evaluation_results():
-        days = {}
-        for job in evaluation()["jobs"]:
-            days.setdefault(job["day"], []).append(find_job(job["id"]))
-        return {day: consolidated(store, jobs) for day, jobs in days.items()}
+        trial, _, _ = evaluation_config()
+        with store.connect() as db:
+            db.execute("BEGIN")
+            return batches.evaluation_reports(db, trial)
 
     @app.post("/jobs", status_code=202)
     async def start_job(request: JobRequest):
