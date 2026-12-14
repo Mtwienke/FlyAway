@@ -1,0 +1,17 @@
+name: Feature request
+description: Describe a travel decision or operating problem FlyAway could help with.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to decide?
+      description: Give a fictional example with the relevant constraints.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would a useful result look like?
+      description: Consider how to demonstrate it with synthetic data and a bounded request budget.
+    validations:
+      required: true

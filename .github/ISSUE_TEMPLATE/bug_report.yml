@@ -1,0 +1,27 @@
+name: Bug report
+description: Reproduce a problem with a search, workflow, delivery or dashboard.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data. Report sensitive issues privately as described in SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Commit and environment
+      placeholder: Commit, OS, Compose, n8n and Python versions
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the demo scenario or a minimal fictional profile.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+      description: Include the relevant node, outcome or coverage count. Omit raw logs and credentials.
+    validations:
+      required: true
