@@ -14,6 +14,7 @@ from google.protobuf.message import DecodeError
 from primp import AsyncClient
 from selectolax.lexbor import LexborHTMLParser
 
+from .connectivity import check_google
 from .models import Layover, Offer, Outcome, Query, SearchResponse, Segment, parse_money
 from .providers import retry_after_seconds
 
@@ -158,6 +159,7 @@ def parse_response(raw: bytes, query: Query, url: str) -> SearchResponse:
 
 class FastFlights:
     identifier = "fast-flights"
+    check_connectivity = staticmethod(check_google)
 
     def get_provider_capabilities(self) -> dict[str, object]:
         return {

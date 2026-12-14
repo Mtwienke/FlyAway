@@ -4,8 +4,9 @@ import logging
 import random
 import sqlite3
 import time
+from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .models import Offer, Outcome, Provider, Query, SearchResponse
@@ -30,6 +31,22 @@ class Attempt:
     observations: list[int]
 
 
+class ConnectionDelay(Exception):
+    def __init__(self, reason, seconds):
+        super().__init__(reason)
+        self.seconds = seconds
+
+
+async def check_connection(store, entry, settings):
+    result = await entry.adapter.check_connectivity()
+    if result.status == "blocked":
+        seconds = max(settings.restriction_pause_seconds, result.retry_after)
+        with store.connect(write=True) as db:
+            store.record_pause(db, entry.identifier, utcnow() + timedelta(seconds=seconds), result.reason)
+    elif result.status == "offline":
+        raise ConnectionDelay(result.reason, max(settings.connectivity_retry_minutes * 60, result.retry_after))
+
+
 class Execution:
     def __init__(self, store: Store, job: sqlite3.Row, provider: Provider | Registration, keep_raw: bool):
         self.store = store
@@ -37,7 +54,9 @@ class Execution:
         started = time.monotonic()
         self.profile, origins, destinations, today = job_scope(job)
         self.settings = self.profile.search
-        self.deadline = started + self.settings.max_seconds
+        snapshot = json.loads(job["snapshot"])
+        self.connection = snapshot.get("connection", {})
+        self.deadline = started + self.settings.max_seconds - self.connection.get("used_seconds", 0)
         self.timezone = ZoneInfo(self.profile.departure_timezone)
         self.entry = provider if isinstance(provider, Registration) else existing(provider)
         self.provider = self.entry.adapter
@@ -47,7 +66,7 @@ class Execution:
         self.deferred = None
         targets = job_targets(job)
         variants = self.entry.validate(self.profile, job["source"] == "schedule")
-        if variants != json.loads(job["snapshot"]).get("variants", [{}]):
+        if variants != snapshot.get("variants", [{}]):
             raise ValueError("Provider search scope changed while queued")
         self.has_dates = bool(targets) if targets is not None else today <= self.profile.date_through
         self.queries = []
@@ -65,6 +84,12 @@ class Execution:
             self.next_request_at = time.monotonic() + max(0, rest)
         self.request_slots = 0
         self.rechecks = 0
+        if self.connection:
+            with store.connect() as db:
+                self.request_slots, self.rechecks = db.execute(
+                    "SELECT count(*),count(*) FILTER (WHERE kind='verification') FROM attempts WHERE job=?",
+                    (job["id"],),
+                ).fetchone()
 
     def can_start(self) -> bool:
         return (
@@ -175,6 +200,7 @@ class Execution:
                 break
             batch = self.queries[offset:offset + size]
             outcomes = await asyncio.gather(*(self.discover(query) for query in batch), return_exceptions=True)
+            transport_failure = False
             for query, discovery in zip(batch, outcomes, strict=True):
                 if isinstance(discovery, BaseException):
                     raise discovery
@@ -183,14 +209,22 @@ class Execution:
                 if query in self.leads:
                     compare_leads(self.store, self.leads[query], discovery)
                 if discovery.result.outcome in {Outcome.FAILED, Outcome.INVALID}:
+                    transport_failure |= discovery.result.outcome == Outcome.FAILED and not discovery.result.request_sent
                     failures += 1
-                    if failure_limit and failures >= failure_limit:
+                    if failure_limit and failures >= failure_limit and not self.connection:
                         stopped_for_failures = True
                         break
                 else:
                     failures = 0
                 if self.can_start():
                     await self.recheck(query, discovery)
+            # A run of bad route-specific payloads is not evidence that the
+            # remaining airports have no fares. Check the connection instead.
+            if (self.connection and self.can_start() and offset + size < len(self.queries)
+                    and (transport_failure or (failure_limit and failures >= failure_limit))):
+                await check_connection(self.store, self.entry, self.settings)
+                self.cooldown = self.store.pause(self.entry.identifier)
+                failures = 0
         counts, _ = coverage(self.store, self.job)
         if self.cooldown is not None:
             return "blocked", f"{self.cooldown['reason']}; provider paused until {self.cooldown['until_at']}"
@@ -212,22 +246,51 @@ class Execution:
         return "partial", reason
 
 
+async def run_job(store, job, entry, keep_raw):
+    snapshot = json.loads(job["snapshot"])
+    departure_zone = ZoneInfo(snapshot["profile"].get("departure_timezone", snapshot["timezone"]))
+    now = utcnow()
+    trial_day = snapshot.get("evaluation", {}).get("day")
+    if trial_day and str(now.astimezone(ZoneInfo(snapshot["timezone"])).date()) != trial_day:
+        return "partial", "Local evaluation day ended before the batch could finish"
+    snapshot["as_of"] = now.astimezone(departure_zone).date().isoformat()
+    connection = snapshot.get("connection")
+    if connection:
+        connection.pop("retry_at", None)
+    store.update_snapshot(job["id"], snapshot)
+    job = store.job(job["id"])
+    started = None
+    try:
+        if connection:
+            if now >= datetime.fromisoformat(connection["until"]):
+                return "partial", "Local search day ended while awaiting connectivity"
+            profile, _, _, today = job_scope(job)
+            if today <= profile.date_through and not store.pause(entry.identifier):
+                entry.validate(profile, job["source"] == "schedule")
+                await check_connection(store, entry, profile.search)
+        started = time.monotonic()
+        execution = await asyncio.to_thread(Execution, store, job, entry, keep_raw)
+        return await execution.run()
+    except ConnectionDelay as delay:
+        elapsed = time.monotonic() - started if started is not None else 0
+        retry = store.defer_connection(job, delay.seconds, str(delay), elapsed)
+        event("connection_deferred", job=job["id"], retry_at=retry, reason=str(delay))
+        return None
+
+
 async def worker(store: Store, registry: Registry, wake: asyncio.Event, keep_raw: bool) -> None:
     while True:
         wake.clear()
         job = store.next_job()
         if job is None:
-            await wake.wait()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), timeout=store.retry_delay())
             continue
         try:
-            snapshot = json.loads(job["snapshot"])
-            departure_zone = ZoneInfo(snapshot["profile"].get("departure_timezone", snapshot["timezone"]))
-            snapshot["as_of"] = utcnow().astimezone(departure_zone).date().isoformat()
-            store.update_snapshot(job["id"], snapshot)
-            job = store.job(job["id"])
-            provider = registry.entries[job["provider"]]
-            execution = await asyncio.to_thread(Execution, store, job, provider, keep_raw)
-            state, reason = await execution.run()
+            result = await run_job(store, job, registry.entries[job["provider"]], keep_raw)
+            if result is None:
+                continue
+            state, reason = result
         except asyncio.CancelledError:
             raise
         except Exception:

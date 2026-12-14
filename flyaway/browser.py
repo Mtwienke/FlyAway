@@ -150,7 +150,9 @@ async def search_in_window(
                 return SearchResponse([], Outcome.BLOCKED, error=problem)
             return result
     except (BrowserError, TimeoutError):
-        if problem := window.rejected or (navigation_problem(page.url) if page.url != "about:blank" else None):
+        # A local Chrome network error page is a failed navigation, not a Google restriction.
+        local_error = page.url == "about:blank" or page.url.startswith("chrome-error://")
+        if problem := window.rejected or (None if local_error else navigation_problem(page.url)):
             return SearchResponse([], Outcome.BLOCKED, error=problem)
         return SearchResponse([], Outcome.FAILED, error="Browser navigation did not finish", request_sent=None)
 

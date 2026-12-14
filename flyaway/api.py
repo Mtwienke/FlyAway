@@ -5,7 +5,7 @@ import json
 import logging
 import os
 from contextlib import asynccontextmanager, suppress
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import islice
 from pathlib import Path
 from typing import Annotated, Literal
@@ -80,6 +80,7 @@ def create_app(
             app.state.airports = airports
             app.state.wake = asyncio.Event()
             task = asyncio.create_task(worker(store, app.state.registry, app.state.wake, config.retention.raw_days > 0))
+            app.state.worker = task
             try:
                 yield
             finally:
@@ -105,6 +106,8 @@ def create_app(
 
     @app.get("/health")
     def health():
+        if app.state.worker.done():
+            raise HTTPException(503, "Job worker is not running")
         return {"status": "ok", "provider": provider.identifier}
 
     @app.get("/provider")
@@ -159,7 +162,8 @@ def create_app(
             return {
                 "trigger": app.state.config.default_schedule,
                 "queue": [dict(row) for row in conn.execute(
-                    "SELECT id,profile,provider,created_at,state FROM jobs WHERE state IN ('queued','running') "
+                    "SELECT id,profile,provider,created_at,state,reason,json_extract(snapshot,'$.connection.retry_at') "
+                    "AS retry_at FROM jobs WHERE state IN ('queued','running') "
                     "ORDER BY created_at")],
                 "selected": [dict(row) for row in conn.execute(
                     "SELECT d.job,d.position,d.data,d.reason FROM decisions d JOIN jobs j ON j.id=d.job "
@@ -200,6 +204,10 @@ def create_app(
             scope = {**snapshot, "variants": variants, "capabilities": sorted(entry.capabilities),
                      "provider_version": entry.adapter.get_provider_capabilities().get("version"),
                      "limits": entry.limits.model_dump(mode="json")}
+            if profile.search.connectivity_retry_minutes and entry.legacy and hasattr(entry.adapter, "check_connectivity"):
+                today = utcnow().astimezone(ZoneInfo(snapshot["timezone"]))
+                midnight = today.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                scope["connection"] = {"until": midnight.astimezone(UTC).isoformat()}
             job_id, created, reuse_reason = store.start_job(profile_id, name, scope, source, daily_since=daily_since)
             submitted.append({"id": job_id, "created": created, "reuse_reason": reuse_reason, "provider": name})
         if not submitted:
@@ -279,7 +287,8 @@ def create_app(
     @app.get("/jobs/{job_id}")
     def status(job_id: str):
         job = find_job(job_id)
-        return {key: job[key] for key in ("id", "provider", "state", "reason", "started_at", "finished_at")}
+        return {**{key: job[key] for key in ("id", "provider", "state", "reason", "started_at", "finished_at")},
+                "retry_at": json.loads(job["snapshot"]).get("connection", {}).get("retry_at")}
 
     @app.get("/jobs/{job_id}/result")
     def job_result(job_id: str):

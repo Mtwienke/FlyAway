@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import httpx
 
 from flyaway.browser_provider import BROWSER_RESULT, BrowserRequest, FastFlightsPlaywright
+from flyaway.connectivity import check_google
 from flyaway.models import Outcome, Query, SearchResponse
 
 QUERY = Query(
@@ -16,6 +17,21 @@ QUERY = Query(
 
 
 class BrowserProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_preflight_is_a_google_connectivity_probe_not_a_flight_search(self):
+        original_client = httpx.AsyncClient
+        for status, expected in [(204, "online"), (200, "offline"), (503, "offline"), (429, "blocked")]:
+            def handle(request):
+                self.assertEqual(str(request.url), "https://www.google.com/generate_204")
+                self.assertNotIn("authorization", request.headers)
+                return httpx.Response(status, headers={"Retry-After": "1000"})
+
+            with patch("flyaway.connectivity.httpx.AsyncClient",
+                       return_value=original_client(transport=httpx.MockTransport(handle))):
+                result = await check_google()
+                self.assertEqual(result.status, expected)
+                if status != 204:
+                    self.assertEqual(result.retry_after, 1000)
+
     async def test_bridge_round_trip_preserves_outcome_and_response(self):
         source = SearchResponse([], Outcome.INVALID, b"<html>fixture</html>", "Unexpected layout")
         original_client = httpx.AsyncClient
@@ -73,6 +89,7 @@ class BrowserBridgeTests(unittest.TestCase):
         with patch("flyaway.browser_bridge.search", new_callable=AsyncMock, return_value=source) as search:
             with TestClient(create_bridge("test-token", headed=True)) as client:
                 self.assertEqual(client.post("/search", json=body).status_code, 401)
+                self.assertEqual(client.post("/connectivity").status_code, 401)
                 search.assert_not_awaited()
                 headers = {"Authorization": "Bearer test-token"}
                 self.assertEqual(client.get("/health", headers=headers).json()["browser_mode"], "headed")

@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .browser import DEFAULT_PROFILE, BrowserWindow, guard_navigation, open_browser, search, search_in_window
 from .browser_provider import BrowserRequest
+from .connectivity import Connectivity, check_google
 from .models import Outcome, SearchResponse
 
 TOKEN_FILE = DEFAULT_PROFILE.parent / "browser.env"
@@ -96,6 +97,14 @@ def create_bridge(token: str, profile: Path = DEFAULT_PROFILE, *, headed: bool =
             "status": "ok", "browser_mode": "headed" if headed else "headless",
             "reusable_tabs": tabs, "peak_in_flight": pool.peak if pool else None,
         }
+
+    @app.post("/connectivity", dependencies=[Depends(authenticate)])
+    async def connectivity() -> Connectivity:
+        pool = app.state.pool
+        if pool and pool.restriction:
+            return Connectivity(status="blocked", reason=pool.restriction.error or "Browser access restricted",
+                                retry_after=pool.restriction.retry_after or 0)
+        return await check_google()
 
     @app.post("/search", dependencies=[Depends(authenticate)])
     async def browser_search(request: BrowserRequest) -> SearchResponse:

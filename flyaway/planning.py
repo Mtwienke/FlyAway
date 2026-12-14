@@ -98,6 +98,14 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
     context.offset = store.rotation_offset(job)
     with store.connect() as db:
         candidates = leads(db, profile_id, profile, now) if Capability.LIVE in entry.capabilities else {}
+        # A connectivity delay or service restart must not re-rank the day with
+        # partial results, repeat an attempted lookup, or mint new shadow plans.
+        existing = db.execute("""
+            SELECT d.data, EXISTS (SELECT 1 FROM attempts a WHERE a.job=d.job AND a.query=d.query) AS attempted
+            FROM decisions d WHERE d.job=? AND d.shadow=0 AND d.position IS NOT NULL ORDER BY d.position
+        """, (job["id"],)).fetchall()
+        if existing:
+            return [Query.model_validate_json(r["data"]) for r in existing if not r["attempted"]], candidates, None
         context.signals = set(candidates)
         if mode != "current":
             context.history = load_history(db, provider, profile_id, now)

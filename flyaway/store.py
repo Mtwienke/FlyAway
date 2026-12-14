@@ -79,6 +79,10 @@ class Store:
                 "WHERE state='in_flight'", (now,),
             )
             conn.execute(
+                "UPDATE jobs SET state='queued', reason='Resuming after restart' "
+                "WHERE state='running' AND json_type(snapshot,'$.connection')='object'",
+            )
+            conn.execute(
                 "UPDATE jobs SET state='interrupted', finished_at=?, reason='Service restarted during job' "
                 "WHERE state='running'", (now,),
             )
@@ -139,12 +143,45 @@ class Store:
 
     def next_job(self) -> sqlite3.Row | None:
         with self.connect(write=True) as conn:
-            job = conn.execute("SELECT id FROM jobs WHERE state='queued' ORDER BY created_at LIMIT 1").fetchone()
+            now = stamp()
+            job = conn.execute(
+                "SELECT id FROM jobs WHERE state='queued' AND coalesce(json_extract(snapshot,'$.connection.retry_at'),'')<=? "
+                "ORDER BY created_at LIMIT 1", (now,),
+            ).fetchone()
             if not job:
                 return None
             return conn.execute(
-                "UPDATE jobs SET state='running', started_at=? WHERE id=? RETURNING *", (stamp(), job["id"]),
+                "UPDATE jobs SET state='running',started_at=coalesce(started_at,?),reason=NULL WHERE id=? RETURNING *",
+                (now, job["id"]),
             ).fetchone()
+
+    def retry_delay(self) -> float | None:
+        with self.connect() as conn:
+            retry_at = conn.execute(
+                "SELECT min(json_extract(snapshot,'$.connection.retry_at')) FROM jobs WHERE state='queued'"
+            ).fetchone()[0]
+        if retry_at:
+            return max(0, (datetime.fromisoformat(retry_at) - utcnow()).total_seconds())
+        return None
+
+    def defer_connection(self, job, seconds, reason, elapsed):
+        """One unreachable transport delays its pending profiles together, not other providers."""
+        retry = (utcnow() + timedelta(seconds=seconds)).isoformat()
+        with self.connect(write=True) as conn:
+            rows = conn.execute(
+                "SELECT id,snapshot FROM jobs WHERE provider=? AND (id=? OR state='queued') "
+                "AND json_type(snapshot,'$.connection')='object'", (job["provider"], job["id"]),
+            ).fetchall()
+            for row in rows:
+                scope = json.loads(row["snapshot"])
+                check = scope["connection"]
+                check["retry_at"] = min(check["until"], max(retry, check.get("retry_at", "")))
+                check["deferrals"] = check.get("deferrals", 0) + 1
+                if row["id"] == job["id"]:
+                    check["used_seconds"] = check.get("used_seconds", 0) + elapsed
+                conn.execute("UPDATE jobs SET state='queued',snapshot=?,reason=? WHERE id=?",
+                             (json.dumps(scope), reason, row["id"]))
+        return retry
 
     def job(self, job_id: str) -> sqlite3.Row | None:
         with self.connect() as conn:
@@ -187,6 +224,14 @@ class Store:
             return conn.execute(
                 "SELECT * FROM provider_pause WHERE provider=? AND until_at>?", (provider, stamp()),
             ).fetchone()
+
+    @staticmethod
+    def record_pause(conn, provider, until, reason):
+        conn.execute(
+            "INSERT INTO provider_pause VALUES (?,?,?) ON CONFLICT(provider) DO UPDATE SET "
+            "until_at=excluded.until_at, reason=excluded.reason WHERE excluded.until_at>=provider_pause.until_at",
+            (provider, until.isoformat(), reason),
+        )
 
     def last_request(self, provider: str) -> tuple[datetime, float] | None:
         with self.connect() as conn:
@@ -247,11 +292,8 @@ class Store:
                 if len(recent) == limits.circuit_failures and all(r[0] in {"failed", "invalid"} for r in recent):
                     pause_seconds = max(pause_seconds or 0, limits.cooldown_seconds)
             if pause_seconds is not None:
-                conn.execute(
-                    "INSERT INTO provider_pause VALUES (?,?,?) ON CONFLICT(provider) DO UPDATE SET "
-                    "until_at=excluded.until_at, reason=excluded.reason WHERE excluded.until_at>=provider_pause.until_at",
-                    (job["provider"], (now + timedelta(seconds=pause_seconds)).isoformat(), result.error or "Access restricted"),
-                )
+                self.record_pause(conn, job["provider"], now + timedelta(seconds=pause_seconds),
+                                  result.error or "Access restricted")
             if kind == "discovery" and result.outcome in {"results", "empty"}:
                 last_price = min(
                     (o.base_price.minor for o in result.offers if (not o.expires_at or o.expires_at > now) and o.base_price

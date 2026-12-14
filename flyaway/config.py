@@ -133,6 +133,7 @@ class SearchSettings(Settings):
     timeout_seconds: float = Field(20, ge=1, le=120)
     retry_limit: int = Field(1, ge=0, le=3)
     max_consecutive_failures: int = Field(0, ge=0, le=20)
+    connectivity_retry_minutes: int = Field(0, ge=0, le=1440)
     backoff_seconds: float = Field(10, ge=2, le=600)
     restriction_pause_seconds: int = Field(86400, ge=3600, le=604800)
     rotation_every: int = Field(4, ge=2, le=20)
