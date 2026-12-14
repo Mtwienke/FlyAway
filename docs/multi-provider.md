@@ -58,11 +58,13 @@ The live profile keeps its comprehensive set. `balance_coverage` interleaves que
 
 Both January profiles set `search.connectivity_retry_minutes=15`, including after the evaluation. Before a live job, the authenticated Mac bridge checks `https://www.google.com/generate_204` for HTTP 204 with a short timeout. This sends no flight query and uses no search slot. An unavailable bridge or unreachable Google defers the pending live jobs together. SQLite stores the deadline; the worker wakes automatically after 15 minutes (longer if requested by the provider). Other providers remain eligible. The same-day queue survives restarts; a missed day closes as partial at the next local midnight.
 
-Four consecutive failed or invalid queries trigger another connection check rather than cancelling the rest of Core or Expansion. A transport failure can trigger an earlier check. When reachable, the batch continues. After an outage, the worker resumes the recorded plan at the remaining unattempted combinations; it does not replay completed searches or count invalid results as empty. A genuine restriction, challenge or consent request still stops searches and respects the provider pause. The profile's active time and request limits still apply. `GET /schedule` shows pending jobs, reasons and UTC `retry_at`. For an old bridge without `/connectivity`, see the [reload instructions](../README.md#playwright-transport).
+Four consecutive failed or invalid queries trigger another connection check rather than cancelling the rest of Core or Expansion. A transport failure can trigger an earlier check. When reachable, the batch continues. After an outage, the worker resumes the recorded plan at the remaining unattempted combinations; it does not replay completed searches or count invalid results as empty. A genuine restriction, challenge or consent request still stops searches and respects the provider pause. The profile's active time and request limits still apply. `GET /schedule` shows pending jobs, reasons and UTC `retry_at`. For an old bridge without `/connectivity`, see the [reload instructions](operations.md#2-playwright-transport).
 
 ### Reading the evidence
 
-`POST /monitor` returns every accepted job ID and a `report_path`. n8n waits for the entire batch, backing off during connectivity delays. Repeated scheduled submissions reuse existing jobs; only newly submitted batches start report polling. Open **Consolidated Daily Report** in the saved n8n execution. The text and JSON show coverage and requests by job, lowest eligible displayed prices, cache-only prices on successfully checked routes, same-price route/date matches, stricter itinerary corroborations, comparable live price drops and example shadow selections. A price match alone never verifies an itinerary, baggage or checkout.
+`POST /monitor` returns the accepted job IDs and a `report_path`. n8n waits for the entire batch, backing off during connectivity delays. In v4 a new batch sets `follow`; a completed, unclaimed scheduled report can set `recover` on a later check. Repeated scheduled submissions reuse existing work. A same-day full manual job can count toward coverage; a targeted, smaller or previous-day job cannot replace the daily plan. When reused work lacks prior shadow decisions, the batch marks the comparison unavailable rather than scoring it retrospectively.
+
+Open **Consolidated Daily Report** in the saved n8n execution. The text and JSON show coverage and requests by job, lowest eligible displayed prices, cache-only prices on successfully checked routes, same-price route/date matches, stricter itinerary corroborations, comparable live price drops and example shadow selections. A price match alone never verifies an itinerary, baggage or checkout. See [delivery recovery](workflows.md) and the [trial analysis instructions](evaluation.md#dual-provider-trial--december-1528-2026).
 
 ```sh
 docker compose exec -T flyaway python -m flyaway.cli get /evaluation
@@ -75,7 +77,7 @@ docker compose exec -T flyaway python -m flyaway.cli get '/jobs/LIVE_JOB_ID/deci
 ## Data flow and scope
 
 1. FastAPI validates the profile and resolves the airport catalogue. A provider list selects existing registered IDs. An omitted list resolves to the selected Fast Flights transport (`fast-flights-playwright` with the bridge, `fast-flights` otherwise). A disabled, unsupported or unauthorized adapter gets skipped with a reason. Separate jobs isolate providers; the single SQLite worker processes them in order.
-2. The single-provider response remains `{id, created, reuse_reason}`. Multi-provider submissions also return `jobs` with provider IDs and `skipped`. The top-level ID is the first accepted job. CLI `--wait` follows all; the local monitoring workflow follows all submitted IDs through `/monitor`. Daily notification deduplication remains per profile. No automatic fallback, cross-provider retries or extra triggers.
+2. The single-provider `/jobs` response remains `{id, created, reuse_reason}`. Multi-provider submissions also return `jobs` with provider IDs and `skipped`. The top-level ID is the first accepted job. CLI `--wait` follows all. The linked monitoring workflow submits to `/monitor` and polls `/batches/{id}`. Delivery is claimed per consolidated batch; standalone profile notifications have their own history. No automatic fallback or cross-provider retries.
 3. Each job snapshots the profile, markets/variants, capabilities, version and limits. A `Query` is one exact route and date pair, or one bounded outbound calendar window; passenger mix, cabin, method, market and direct constraint participate in its identity. Pages share progress and each has a charged attempt. `/jobs/targeted` preserves explicit one-way selection for the original transport. Country/inclusion/exclusion rules resolve to airports locally.
 4. The planner selects queries. `requests.admit` checks the provider inside the same `BEGIN IMMEDIATE` transaction that reserves the attempt. The adapter sends one request, normalizes `SearchResponse`, and the store commits outcome, rate information, optional allowed raw bytes, offers and provenance. Failures are retained separately from valid empty results. Provider errors never require passing raw upstream bodies to logs.
 5. `jobs` are executions; `queries` hold rotation progress; `attempts` are individual provider interactions; `observations.data` stores each normalized offer and its original retrieval timestamp alongside minor-unit price columns. `itineraries`, `baggage`, `verifications` and `notifications` retain their existing purpose. `observation_sources` adds provider, market, mode, provider times, match keys and event. `request_usage`, `decisions` and `enrichments` are separate evidence. Derived metrics are recomputed. Legacy attribution comes from the original job, never the current adapter. Unrecognized historical acquisition mode is `unknown`.
@@ -87,7 +89,7 @@ Fast Flights supports the existing adult-only one-way search. The canonical mode
 
 `preferences` supports `max_stops`, `max_layover`, `min_connection` (minutes), `allow_self_transfer`, `allow_airport_change`, `exclude_airports`, `preferred_departure_hours` and `preferred_arrival_hours`. Airport selection controls endpoints; exclusions also check known connections. Unknown mandatory conditions require verification. The report ranks within the existing hard budget/duration/baggage rules, then by verification, preferred hours, cost and airport priority. `pareto_observations` lists nondominated price/duration/stops references among eligible rows with all three values, separating total versus displayed fare and verification tier. A frontier point is not a booking confirmation.
 
-Complete segment sequences, times and operating flight designators (or marketed ones when unavailable) allow physical comparisons including known codeshares. Provider itinerary IDs stay intact. Fare proxies additionally distinguish provider, passenger mix, cabin, seller, conditions and baggage. Multiple prices and original rows survive. Incomplete cached quotes with a designator, departure and additional details or an offer ID can be recognized as repeated indications, **not** confirmed physical matches. Missing details can leave duplicates unresolved. Repeated equivalent cached quotes across markets are linked to the earlier evidence rather than counted as new samples. `new`, `changed`, `repeat`, `expired` describe price evidence; a retrieval never extends an explicit expiry. The [analytics dashboard](../README.md#fare-analytics) displays separate live and cached market series alongside the consolidated daily reports.
+Complete segment sequences, times and operating flight designators (or marketed ones when unavailable) allow physical comparisons including known codeshares. Provider itinerary IDs stay intact. Fare proxies additionally distinguish provider, passenger mix, cabin, seller, conditions and baggage. Multiple prices and original rows survive. Incomplete cached quotes with a designator, departure and additional details or an offer ID can be recognized as repeated indications, **not** confirmed physical matches. Missing details can leave duplicates unresolved. Repeated equivalent cached quotes across markets are linked to the earlier evidence rather than counted as new samples. `new`, `changed`, `repeat`, `expired` describe price evidence; a retrieval never extends an explicit expiry. The [analytics dashboard](operations.md#4-dashboard-and-inspection) displays separate live and cached market series alongside the consolidated daily reports.
 
 ## Aviasales source limits
 
@@ -119,6 +121,8 @@ Use `python -m flyaway.cli get PATH` in the service:
 
 | Path | Evidence |
 |---|---|
+| `/preflight` | Resolved windows, profile feasibility, notification channel, configuration warnings and optional browser health |
+| `/outbox`, `/batches/ID` | Undelivered batch states and report by batch ID |
 | `/providers` | Configured/disabled providers, policy, last success, cooldown, response counts by market/mode/event, usage, remaining requests and spend |
 | `/schedule`, `/jobs` | Configured trigger, queued provider jobs and selected searches still pending; actual timer lives in n8n |
 | `/jobs/ID/decisions?shadow=true` | Rationale, features, scores, position, coverage warning and first later logged attempt of that query. Check `observed_in_run`: a later run is not a counterfactual for this one. Null = unknown. |
@@ -127,21 +131,29 @@ Use `python -m flyaway.cli get PATH` in the service:
 
 ## Migration and rollback
 
-`flyaway.audit` opens SQLite read-only. Never copy a live SQLite main file without its WAL. Use SQLite's backup API. For example, with the original local Compose deployment and a **fresh** output folder:
+`flyaway.audit` opens SQLite read-only. Never copy a live SQLite main file without its WAL. Use SQLite's backup API. For example, with the original local Compose deployment, a **fresh** output folder and space for an extra private copy on the source volume:
 
 ```sh
+mkdir -p data
 mkdir -m 700 data/upgrade-check
-docker run --rm --pull=never --network none --user 0:0 \
-  -v flyaway_data:/data:ro -v "$PWD/data/upgrade-check:/out" flyaway-flyaway \
-  python -c 'import os,sqlite3; s=sqlite3.connect("file:/data/flyaway.sqlite?mode=ro",uri=True); p="/out/before.sqlite"; os.close(os.open(p,os.O_CREAT|os.O_EXCL,0o600)); d=sqlite3.connect(p); s.backup(d); d.close()'
-.venv/bin/python -m flyaway.audit data/upgrade-check/before.sqlite --inventory > data/upgrade-check/v2.json
-.venv/bin/python -m flyaway.migrate data/upgrade-check/before.sqlite --copy-to data/upgrade-check/trial.sqlite > data/upgrade-check/v3.json
+docker compose exec -T flyaway python - <<'PY'
+import os, sqlite3
+from contextlib import closing
+path = "/data/pre-v4.sqlite"
+os.close(os.open(path, os.O_CREAT | os.O_EXCL, 0o600))
+with closing(sqlite3.connect("file:/data/flyaway.sqlite?mode=ro", uri=True)) as source:
+    with closing(sqlite3.connect(path)) as target:
+        source.backup(target)
+PY
+docker compose cp flyaway:/data/pre-v4.sqlite data/upgrade-check/before.sqlite
+.venv/bin/python -m flyaway.audit data/upgrade-check/before.sqlite --inventory > data/upgrade-check/inventory.json
+.venv/bin/python -m flyaway.migrate data/upgrade-check/before.sqlite --copy-to data/upgrade-check/trial.sqlite > data/upgrade-check/v4.json
 .venv/bin/python -m flyaway.audit data/upgrade-check/before.sqlite > data/upgrade-check/before.json
 .venv/bin/python -m flyaway.audit data/upgrade-check/trial.sqlite > data/upgrade-check/after.json
 cmp data/upgrade-check/before.json data/upgrade-check/after.json
 ```
 
-At service startup the file lock precedes migration. A v1/v2 upgrade automatically creates `backup-vN-*/before.sqlite` and `inventory.json` **beside the DB**, rehearses on a temporary backup, then validates the source and upgrades it transactionally. Schema scripts run in order. Checks include foreign keys, integrity, exact table definitions and ordered row digests (raw BLOBs hashed); v1→v2 adds the nullable verification column. v3 adds side tables/indexes. Current profile/airport metadata sync and ordinary retention run separately after migration. Keep backups private and off-volume too.
+Use a unique backup filename for each rehearsal. At service startup the file lock precedes migration. A v1/v2/v3 upgrade automatically creates `backup-vN-*/before.sqlite` and `inventory.json` **beside the DB**, rehearses on a temporary backup, then validates the source and upgrades it transactionally. Schema scripts run in order. Checks include foreign keys, integrity, exact table definitions and ordered row digests (raw BLOBs hashed); v1→v2 adds the nullable verification column. v3 adds side tables/indexes. v4 adds `monitor_batches` and two indexes. Current profile/airport metadata sync and ordinary retention run separately after migration. Keep backups private and off-volume too.
 
 Rollback: pause submissions, drain and stop the upgraded worker. Preserve **the entire upgraded volume**, including WAL, SHM, any newer observations and all backups. Restore the verified pre-upgrade backup via SQLite backup into a **fresh volume** as `flyaway.sqlite` owned by UID 10001, with no stale sidecars. Verify with `flyaway.audit --inventory`, point a Compose override at the restored volume, and use the matching pre-upgrade code/config/image before restarting. Inspect queued jobs and catch-up state before resuming timers. A restore only includes data as of the backup; reconcile later evidence separately from the preserved volume. Never just decrement `user_version`.
 
