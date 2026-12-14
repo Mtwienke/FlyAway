@@ -1,6 +1,6 @@
 import csv
 import re
-from datetime import date, time
+from datetime import date, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal
@@ -255,12 +255,54 @@ class Retention(Settings):
     history_days: int = Field(365, ge=1, le=3650)
 
 
+class Evaluation(Settings):
+    start: date
+    days: int = Field(ge=1, le=365)
+    profiles: list[str] = Field(min_length=1)
+    discovery_provider: str
+    shadow_budgets: list[Annotated[int, Field(ge=2, le=10000)]] = Field(min_length=1, max_length=10)
+    balance_coverage: bool = False
+
+    @property
+    def end(self) -> date:
+        return self.start + timedelta(days=self.days - 1)
+
+    def allocations(self, sizes: dict[str, int]) -> dict[str, dict[int, int]]:
+        """Largest remainder per daily budget; a budget is shared, never multiplied by profiles."""
+        shares = {name: {} for name in sizes}
+        total = sum(sizes.values())
+        for budget in self.shadow_budgets:
+            products = {name: size * min(total, budget) for name, size in sizes.items()}
+            for name in sizes:
+                shares[name][budget] = products[name] // total if total else 0
+            left = min(total, budget) - sum(s[budget] for s in shares.values())
+            if left:
+                for name in sorted(sizes, key=lambda n: -(products[n] % total))[:left]:
+                    shares[name][budget] += 1
+        return shares
+
+
 class Configuration(Settings):
     default_profile: str
     default_schedule: Schedule
     retention: Retention = Field(default_factory=Retention)
     profiles: dict[str, Profile]
     providers: dict[str, ProviderConfig] = {}
+    evaluation: Evaluation | None = None
+
+    @model_validator(mode="after")
+    def validate_evaluation(self):
+        trial = self.evaluation
+        if trial:
+            if len(set(trial.profiles)) != len(trial.profiles) or not set(trial.profiles) <= self.profiles.keys():
+                raise ValueError("Evaluation needs distinct configured profiles")
+            if len(set(trial.shadow_budgets)) != len(trial.shadow_budgets):
+                raise ValueError("Duplicate shadow budget")
+            if len({self.profiles[name].currency for name in trial.profiles}) != 1:
+                raise ValueError("Consolidated monitoring requires one currency")
+            if not self.default_schedule.catch_up:
+                raise ValueError("Evaluation requires a daily schedule with catch-up")
+        return self
 
 
 def load_config(directory: Path) -> tuple[Configuration, dict[str, Airport]]:

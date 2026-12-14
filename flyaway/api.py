@@ -18,7 +18,8 @@ from .browser_provider import FastFlightsPlaywright
 from .config import Code, Profile, load_config
 from .fast_flights_provider import FastFlights
 from .models import Provider, Query
-from .providers import Registry, build_registry
+from .monitoring import consolidated, daily_scopes
+from .providers import Capability, Registry, build_registry
 from .report import TERMINAL, coverage, job_scope, job_targets, planned_count, results
 from .requests import usage
 from .runner import worker
@@ -36,6 +37,10 @@ class JobRequest(BaseModel):
 
 class DailyJobRequest(BaseModel, extra="forbid"):
     profile: str
+
+
+class MonitorRequest(BaseModel, extra="forbid"):
+    source: Literal["manual", "schedule"]
 
 
 class SearchTarget(BaseModel, frozen=True, extra="forbid"):
@@ -220,6 +225,72 @@ def create_app(
             return primary
         return {**primary, "jobs": submitted, "skipped": skipped}
 
+    def evaluation_config():
+        config = app.state.config
+        if not config.evaluation:
+            raise HTTPException(404, "No evaluation configured")
+        return config.evaluation, config.default_schedule, ZoneInfo(config.default_schedule.timezone)
+
+    @app.get("/evaluation")
+    def evaluation():
+        trial, schedule, zone = evaluation_config()
+        today = utcnow().astimezone(zone).date()
+        with store.connect() as db:
+            history = [dict(r) for r in db.execute(
+                "SELECT id,profile,provider,state,json_extract(snapshot,'$.evaluation.day') AS day "
+                "FROM jobs WHERE day BETWEEN ? AND ? ORDER BY created_at", (str(trial.start), str(trial.end)))]
+        return {"configuration": trial, "end": trial.end, "today": today, "schedule": schedule,
+                "status": "armed" if today < trial.start else "complete" if today > trial.end else "active",
+                "live_provider": provider.identifier, "jobs": history}
+
+    @app.post("/monitor", status_code=202)
+    async def monitor(request: MonitorRequest):
+        trial, schedule, zone = evaluation_config()
+        now = utcnow().astimezone(zone)
+        scheduled = request.source == "schedule"
+        if scheduled and now.time() < schedule.daily_time:
+            return {"follow": False, "reason": "not_due"}
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        snapshots = {name: job_snapshot(find_profile(name)[1]) for name in trial.profiles}
+        submitted, skipped = [], []
+        for name, adapter, scope in daily_scopes(trial, snapshots, now.date(), zone, provider.identifier, scheduled):
+            if scope["as_of"] > scope["profile"]["date_through"]:
+                skipped.append(f"{name}/{adapter}: expired")
+                continue
+            if adapter != provider.identifier:
+                entry = app.state.registry.entries.get(adapter)
+                if not entry or Capability.CACHED not in entry.capabilities or Capability.LIVE in entry.capabilities:
+                    skipped.append(f"{name}/{adapter}: expected a cache-only provider")
+                    continue
+            elif "evaluation" in scope and "shares" not in scope["evaluation"]:
+                skipped.append(f"{name}/{adapter}: discovery must use a separate provider")
+                continue
+            result = enqueue(name, scope, request.source, daily_since=midnight if scheduled else None)
+            if result["id"]:
+                submitted.append({"profile": name, "provider": adapter, **result})
+            else:
+                skipped.append(f"{name}/{adapter}: {result['reuse_reason']}")
+        return {"follow": any(j["created"] or not scheduled for j in submitted), "jobs": submitted,
+                "skipped": skipped, "report_path": "/monitor/" + ",".join(j["id"] for j in submitted)}
+
+    @app.get("/monitor/{job_ids}")
+    def monitor_report(job_ids: str):
+        trial, _, _ = evaluation_config()
+        ids = job_ids.split(",")
+        if len(set(ids)) != len(ids) or len(ids) > 2 * len(trial.profiles):
+            raise HTTPException(422, "Expected distinct monitor job IDs")
+        jobs = [find_job(identifier) for identifier in ids]
+        if any(j["profile"] not in trial.profiles for j in jobs):
+            raise HTTPException(422, "Job outside monitor profiles")
+        return consolidated(store, jobs)
+
+    @app.get("/evaluation/results")
+    def evaluation_results():
+        days = {}
+        for job in evaluation()["jobs"]:
+            days.setdefault(job["day"], []).append(find_job(job["id"]))
+        return {day: consolidated(store, jobs) for day, jobs in days.items()}
+
     @app.post("/jobs", status_code=202)
     async def start_job(request: JobRequest):
         profile_id, profile = find_profile(request.profile)
@@ -321,7 +392,8 @@ def create_app(
                 attempts.setdefault(attempt["query"], []).append(dict(attempt))
             decisions = {}
             for d in conn.execute("SELECT * FROM decisions WHERE job=?", (job_id,)):
-                decisions.setdefault(d["query"], {})["shadow" if d["shadow"] else "active"] = {
+                arm = {0: "active", 1: "shadow"}.get(d["shadow"], f"shadow_{d['shadow']}")
+                decisions.setdefault(d["query"], {})[arm] = {
                     "position": d["position"], "score": d["score"], **json.loads(d["reason"]),
                 }
         items = []
@@ -343,7 +415,8 @@ def create_app(
         return {"total": total, "offset": offset, "items": items}
 
     @app.get("/jobs/{job_id}/decisions")
-    def decisions(job_id: str, shadow: bool = False, offset: Annotated[int, Param(ge=0)] = 0,
+    def decisions(job_id: str, shadow: bool = False, budget: Annotated[int | None, Param(ge=2)] = None,
+                  offset: Annotated[int, Param(ge=0)] = 0,
                   limit: Annotated[int, Param(ge=1, le=1000)] = 200):
         find_job(job_id)
         with store.connect() as conn:
@@ -356,8 +429,9 @@ def create_app(
                     SELECT x.id FROM attempts x WHERE x.query=d.query AND x.started_at>=d.decided_at
                        AND x.kind='discovery' AND x.finished_at IS NOT NULL ORDER BY x.started_at,x.id LIMIT 1
                 )
-                WHERE d.job=? AND d.shadow=? ORDER BY d.position IS NULL,d.position,d.query LIMIT ? OFFSET ?
-            """, (job_id, shadow, limit, offset))
+                WHERE d.job=? AND (d.shadow>0)=? AND (? IS NULL OR d.shadow=?)
+                ORDER BY d.position IS NULL,d.shadow,d.position,d.query LIMIT ? OFFSET ?
+            """, (job_id, shadow or budget is not None, budget, budget, limit, offset))
             return [{**dict(row), "data": json.loads(row["data"]), "reason": json.loads(row["reason"]),
                      "observed_in_run": row["observed_job"] == job_id} for row in rows]
 

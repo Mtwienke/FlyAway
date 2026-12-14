@@ -8,7 +8,8 @@ workflow_id = "FlyAwayDaily2027"
 config = json.loads((ROOT / "config" / "profiles.json").read_text())
 schedule = config["default_schedule"]
 catch_up = schedule.get("catch_up", False)
-profiles = ("january-core", "january-expansion")
+trial = config.get("evaluation")
+profiles = tuple(trial["profiles"]) if trial else ("january-core", "january-expansion")
 base = "http://flyaway:8000"
 nodes: list[dict] = []
 connections: dict[str, dict] = {}
@@ -152,18 +153,49 @@ return [{json: {
     return profile, local
 
 
-previous = [daily, manual]
-for index, profile_id in enumerate(profiles):
-    profile, report = add_search(profile_id, 100 + 620 * index)
-    for trigger in previous:
-        connect(trigger, profile)
-    previous = [report]
+def monitor():
+    # One submission holds all profile/provider IDs. No per-item .first() loss
+    # and no provider requests from the poll or the catch-up skip branch.
+    start = http("Submit Daily Batch", (240, 100), f"{base}/monitor",
+                 "={{ JSON.stringify({source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual'}) }}")
+    follow = condition("New Searches?", (470, 100), "={{ $json.follow }}")
+    skip = node("Nothing Due", "noOp", 1, (720, 340), {})
+    poll = http("Collect All Providers", (720, 0),
+                f"={base}{{{{ $('Submit Daily Batch').first().json.report_path }}}}")
+    running = condition("Batch Still Running?", (960, 0), "={{ $json.provisional }}")
+    wait = node("Wait for Batch", "wait", 1.1, (960, -240),
+                {"resume": "timeInterval", "amount": "={{ $json.poll_seconds }}", "unit": "seconds"},
+                webhookId=str(uuid5(NAMESPACE_URL, "flyaway:wait:monitor")))
+    report = node("Consolidated Daily Report", "code", 2, (1220, 100), {
+        "jsCode": """const result = $input.first().json;
+const skipped = $('Submit Daily Batch').first().json.skipped;
+return [{json: {...result, skipped, text: [result.text, ...skipped].join('\\n')}}];""",
+    })
+    for source, target in [(daily, start), (manual, start), (start, follow), (follow, poll),
+                           (poll, running), (running, wait), (wait, poll)]:
+        connect(source, target)
+    connect(follow, skip, 1)
+    connect(running, report, 1)
+
+
+use_monitor = trial and all(config["profiles"][p].get("notifications", {}).get("channel", "local") == "local"
+                            for p in profiles)
+if use_monitor:
+    monitor()
+else:
+    previous = [daily, manual]
+    for index, profile_id in enumerate(profiles):
+        profile, report = add_search(profile_id, 100 + 620 * index)
+        for trigger in previous:
+            connect(trigger, profile)
+        previous = [report]
 
 workflow = {
     "id": workflow_id, "name": "FlyAway — daily flight monitoring", "active": False,
     "nodes": nodes, "connections": connections, "pinData": {},
     "settings": {
-        "executionOrder": "v1", "timezone": schedule["timezone"], "executionTimeout": 4500,
+        "executionOrder": "v1", "timezone": schedule["timezone"],
+        "executionTimeout": 17 * 3600 if use_monitor else 4500,
         "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all", "saveManualExecutions": True,
     },
 }

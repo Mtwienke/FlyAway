@@ -52,67 +52,33 @@
       }
     },
     {
-      "id": "36d19268-075d-57db-8af4-3fa1c4dbbaea",
-      "name": "Load Search Profile · january-core",
+      "id": "e47fc596-dc6e-5348-93dd-f8432d7921c3",
+      "name": "Submit Daily Batch",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
+        240,
         100
       ],
       "parameters": {
-        "url": "http://flyaway:8000/profiles/january-core",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "f3b42469-1a06-52b0-85a3-c11d7b5aa9ab",
-      "name": "Start Search · january-core",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        100
-      ],
-      "parameters": {
-        "url": "={{ $('Daily Schedule').isExecuted ? 'http://flyaway:8000/jobs/daily' : 'http://flyaway:8000/jobs' }}",
+        "url": "http://flyaway:8000/monitor",
         "options": {
           "timeout": 15000
         },
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({profile: $json.id}) }}"
+        "jsonBody": "={{ JSON.stringify({source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual'}) }}"
       },
       "onError": "continueErrorOutput"
     },
     {
-      "id": "98b70847-89e0-5f26-a00d-54da5ce004e2",
-      "name": "Poll Status · january-core",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        660,
-        100
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-core').first().json.id }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "db72ce74-abf9-5aaf-b901-4ec238815c10",
-      "name": "Job Still Running? · january-core",
+      "id": "ccc33c96-b5ad-59a3-9a3c-3a2efb4313c5",
+      "name": "New Searches?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        880,
+        470,
         100
       ],
       "parameters": {
@@ -125,8 +91,8 @@
           },
           "conditions": [
             {
-              "id": "de08a2c1-1acf-529a-a643-bcf87e80dd71",
-              "leftValue": "={{ ['queued', 'running'].includes($json.state) }}",
+              "id": "f2e0fc92-5c24-5304-9160-51a28d28a8b6",
+              "leftValue": "={{ $json.follow }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -141,32 +107,27 @@
       }
     },
     {
-      "id": "cf68ee60-1c71-5104-93cc-c5d551d26f3b",
-      "name": "Wait 10 Seconds · january-core",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
+      "id": "30fac0b7-14a3-5539-8682-43ee384a43ff",
+      "name": "Nothing Due",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
       "position": [
-        1100,
-        -180
+        720,
+        340
       ],
-      "parameters": {
-        "resume": "timeInterval",
-        "amount": 10,
-        "unit": "seconds"
-      },
-      "webhookId": "96c3ecb0-5a1e-587c-bef8-e76ded842df1"
+      "parameters": {}
     },
     {
-      "id": "6d45f17e-c79c-589b-b075-2bd74f2fe943",
-      "name": "Retrieve Report · january-core",
+      "id": "898aad53-1ce5-5b86-a093-02f2c938edf1",
+      "name": "Collect All Providers",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1100,
-        100
+        720,
+        0
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-core').first().json.id }}/result",
+        "url": "=http://flyaway:8000{{ $('Submit Daily Batch').first().json.report_path }}",
         "options": {
           "timeout": 15000
         }
@@ -174,37 +135,12 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "63450267-aaea-5fca-991a-1203e2798459",
-      "name": "Format Report · january-core",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1320,
-        100
-      ],
-      "parameters": {
-        "jsCode": "const result = $input.first().json;\nconst notificationTypes = result.notifications.map(item => item.kind);\nconst priority = notificationTypes.includes('verified_alert') ? 'Confirmed price alert'\n  : notificationTypes.includes('summary') ? 'Daily summary' : 'Search report';\nreturn [{json: {\n  id: result.id, status: result.status, reason: result.reason,\n  subject: `FlyAway ${priority.toLowerCase()} · ${result.profile}`,\n  text: `${priority}\\n\\n${result.text}`,\n  coverage: result.coverage, notifications: result.notifications,\n  email: result.notifications.some(item => item.channel === 'email')\n}}];"
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "2572cea6-e014-5729-ad1e-e3e48596832a",
-      "name": "Local Report · january-core",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        2660,
-        280
-      ],
-      "parameters": {}
-    },
-    {
-      "id": "320ba191-9050-59e5-82eb-6b9a9f935cda",
-      "name": "Search to Follow? · january-core",
+      "id": "39dcf055-1b2a-5c50-bd24-332b3490fa10",
+      "name": "Batch Still Running?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        960,
         0
       ],
       "parameters": {
@@ -217,8 +153,8 @@
           },
           "conditions": [
             {
-              "id": "7cf89cd2-79ed-55d8-ab96-913e102fc09a",
-              "leftValue": "={{ $json.created || (!$('Daily Schedule').isExecuted && typeof $json.id === 'string') }}",
+              "id": "6349b8c3-33af-5d70-8fd3-b1fdf80b7001",
+              "leftValue": "={{ $json.provisional }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -233,193 +169,41 @@
       }
     },
     {
-      "id": "8d439202-c0ee-5b91-82b5-86d5bf051724",
-      "name": "Load Search Profile · january-expansion",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        220,
-        720
-      ],
-      "parameters": {
-        "url": "http://flyaway:8000/profiles/january-expansion",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "3815153e-f53f-54cf-81bc-ab665a985f75",
-      "name": "Start Search · january-expansion",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        720
-      ],
-      "parameters": {
-        "url": "={{ $('Daily Schedule').isExecuted ? 'http://flyaway:8000/jobs/daily' : 'http://flyaway:8000/jobs' }}",
-        "options": {
-          "timeout": 15000
-        },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({profile: $json.id}) }}"
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "cddbeeab-2469-5e8c-999b-d275c94f0cbc",
-      "name": "Poll Status · january-expansion",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        660,
-        720
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-expansion').first().json.id }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "c69bb164-adf5-55c2-a62c-2d36859fed5c",
-      "name": "Job Still Running? · january-expansion",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        880,
-        720
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "355950f6-2697-5fe8-b3f6-a941ca4871f9",
-              "leftValue": "={{ ['queued', 'running'].includes($json.state) }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "c039483b-e057-54ad-b380-ad18f8090e0e",
-      "name": "Wait 10 Seconds · january-expansion",
+      "id": "e695660e-d331-575f-b827-287ada6273f7",
+      "name": "Wait for Batch",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        1100,
-        440
+        960,
+        -240
       ],
       "parameters": {
         "resume": "timeInterval",
-        "amount": 10,
+        "amount": "={{ $json.poll_seconds }}",
         "unit": "seconds"
       },
-      "webhookId": "0590ebe3-6d9d-555a-bdbf-dbb51bf55178"
+      "webhookId": "8169a7b6-2c26-5912-80bd-791684466498"
     },
     {
-      "id": "54189b92-8351-5426-86a1-7d4d7af40638",
-      "name": "Retrieve Report · january-expansion",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1100,
-        720
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search · january-expansion').first().json.id }}/result",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "aead1a66-b83c-5470-be8a-5ea7d99ce32a",
-      "name": "Format Report · january-expansion",
+      "id": "e92076b2-2b5e-5628-ac0e-eceb1492f1f6",
+      "name": "Consolidated Daily Report",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1320,
-        720
+        1220,
+        100
       ],
       "parameters": {
-        "jsCode": "const result = $input.first().json;\nconst notificationTypes = result.notifications.map(item => item.kind);\nconst priority = notificationTypes.includes('verified_alert') ? 'Confirmed price alert'\n  : notificationTypes.includes('summary') ? 'Daily summary' : 'Search report';\nreturn [{json: {\n  id: result.id, status: result.status, reason: result.reason,\n  subject: `FlyAway ${priority.toLowerCase()} · ${result.profile}`,\n  text: `${priority}\\n\\n${result.text}`,\n  coverage: result.coverage, notifications: result.notifications,\n  email: result.notifications.some(item => item.channel === 'email')\n}}];"
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "8da4de5e-c600-5c56-bb74-381f1866c24c",
-      "name": "Local Report · january-expansion",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        2660,
-        900
-      ],
-      "parameters": {}
-    },
-    {
-      "id": "16c60e01-8fa4-5028-a285-87692f1339ac",
-      "name": "Search to Follow? · january-expansion",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        660,
-        620
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "6aab5f97-4941-558f-b966-5b8f90a0e518",
-              "leftValue": "={{ $json.created || (!$('Daily Schedule').isExecuted && typeof $json.id === 'string') }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+        "jsCode": "const result = $input.first().json;\nconst skipped = $('Submit Daily Batch').first().json.skipped;\nreturn [{json: {...result, skipped, text: [result.text, ...skipped].join('\\n')}}];"
       }
     }
   ],
   "connections": {
-    "Load Search Profile · january-core": {
+    "Submit Daily Batch": {
       "main": [
         [
           {
-            "node": "Start Search · january-core",
+            "node": "New Searches?",
             "type": "main",
             "index": 0
           }
@@ -433,112 +217,11 @@
         ]
       ]
     },
-    "Start Search · january-core": {
+    "Collect All Providers": {
       "main": [
         [
           {
-            "node": "Search to Follow? · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Poll Status · january-core": {
-      "main": [
-        [
-          {
-            "node": "Job Still Running? · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Retrieve Report · january-core": {
-      "main": [
-        [
-          {
-            "node": "Format Report · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Job Still Running? · january-core": {
-      "main": [
-        [
-          {
-            "node": "Wait 10 Seconds · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Retrieve Report · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Wait 10 Seconds · january-core": {
-      "main": [
-        [
-          {
-            "node": "Poll Status · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Search to Follow? · january-core": {
-      "main": [
-        [
-          {
-            "node": "Poll Status · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Local Report · january-core",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Format Report · january-core": {
-      "main": [
-        [
-          {
-            "node": "Local Report · january-core",
+            "node": "Batch Still Running?",
             "type": "main",
             "index": 0
           }
@@ -556,7 +239,7 @@
       "main": [
         [
           {
-            "node": "Load Search Profile · january-core",
+            "node": "Submit Daily Batch",
             "type": "main",
             "index": 0
           }
@@ -567,155 +250,54 @@
       "main": [
         [
           {
-            "node": "Load Search Profile · january-core",
+            "node": "Submit Daily Batch",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Load Search Profile · january-expansion": {
+    "New Searches?": {
       "main": [
         [
           {
-            "node": "Start Search · january-expansion",
+            "node": "Collect All Providers",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Workflow Error",
+            "node": "Nothing Due",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Start Search · january-expansion": {
+    "Batch Still Running?": {
       "main": [
         [
           {
-            "node": "Search to Follow? · january-expansion",
+            "node": "Wait for Batch",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Workflow Error",
+            "node": "Consolidated Daily Report",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Poll Status · january-expansion": {
+    "Wait for Batch": {
       "main": [
         [
           {
-            "node": "Job Still Running? · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Retrieve Report · january-expansion": {
-      "main": [
-        [
-          {
-            "node": "Format Report · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Job Still Running? · january-expansion": {
-      "main": [
-        [
-          {
-            "node": "Wait 10 Seconds · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Retrieve Report · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Wait 10 Seconds · january-expansion": {
-      "main": [
-        [
-          {
-            "node": "Poll Status · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Search to Follow? · january-expansion": {
-      "main": [
-        [
-          {
-            "node": "Poll Status · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Local Report · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Format Report · january-expansion": {
-      "main": [
-        [
-          {
-            "node": "Local Report · january-expansion",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Local Report · january-core": {
-      "main": [
-        [
-          {
-            "node": "Load Search Profile · january-expansion",
+            "node": "Collect All Providers",
             "type": "main",
             "index": 0
           }
@@ -727,7 +309,7 @@
   "settings": {
     "executionOrder": "v1",
     "timezone": "Asia/Shanghai",
-    "executionTimeout": 4500,
+    "executionTimeout": 61200,
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "all",
     "saveManualExecutions": true

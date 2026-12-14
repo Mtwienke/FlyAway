@@ -2,6 +2,7 @@
 
 import json
 from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import groupby
 
@@ -14,7 +15,9 @@ from .search import assess, plan
 from .store import stamp, utcnow
 
 
-def load_history(db, provider, profile, before):
+def load_history(db, provider, profile, before, *, arm=None, start=None):
+    # Each budget starts with the same prior data. Once the trial begins, it
+    # can learn only from live queries that its own earlier plans selected.
     rows = db.execute("""
         SELECT a.id,a.finished_at,a.state,q.data,o.base_minor,o.currency,o.itinerary,
                s.fare_key,s.event,s.expires_at
@@ -22,8 +25,12 @@ def load_history(db, provider, profile, before):
         LEFT JOIN observations o ON o.attempt=a.id
         LEFT JOIN observation_sources s ON s.observation=o.id
         WHERE q.provider=? AND q.profile=? AND a.kind='discovery' AND a.finished_at<?
+        AND (? IS NULL OR a.finished_at<? OR EXISTS (
+            SELECT 1 FROM decisions d WHERE d.job=a.job AND d.query=a.query
+             AND d.shadow=? AND d.position IS NOT NULL AND d.decided_at<=a.started_at
+        ))
         ORDER BY a.finished_at,a.id
-    """, (provider, profile, before.isoformat()))
+    """, (provider, profile, before.isoformat(), arm, start, arm))
     history = defaultdict(History)
     for _, group in groupby(rows, lambda r: r["id"]):
         batch = list(group)
@@ -75,7 +82,9 @@ def compare_leads(store, candidates, attempt):
                            "Independent route/date check; cached price remains indicative")
 
 
-def save_decisions(db, job, strategy, selection, instant, shadow=False):
+def save_decisions(db, job, strategy, selection, instant, shadow=0):
+    # The v3 integer shadow key identifies the arm: 0=executed, 1=legacy
+    # full-budget shadow, >=2=explicit daily budget across all profiles.
     def values(decision, position):
         q = decision.query
         reason = {"why": decision.reason, "features": decision.features, "coverage_warning": selection.warning}
@@ -87,6 +96,21 @@ def save_decisions(db, job, strategy, selection, instant, shadow=False):
     ])
 
 
+def balance(selection, progress):
+    """Keep the full comprehensive set, spacing previously unanswered queries evenly."""
+    answered, missing = [], []
+    for decision in selection.chosen:
+        prior = progress.get(decision.query)
+        (answered if prior and prior.last_success else missing).append(decision)
+    if not answered or not missing:
+        return selection
+    total = len(selection.chosen)
+    slots = {i * total // len(missing) for i in range(len(missing))}
+    old, new = iter(answered), iter(missing)
+    return Selection([replace(next(new if i in slots else old), reason="comprehensive / spread coverage gaps")
+                      for i in range(total)])
+
+
 def schedule(store, job, entry, profile, origins, destinations, today, targets, variants):
     now = utcnow()
     mode = profile.search.optimization.strategy
@@ -96,6 +120,8 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
                       cached=Capability.CACHED in entry.capabilities)
     context.progress = store.progress(profile_id, provider)
     context.offset = store.rotation_offset(job)
+    trial = json.loads(job["snapshot"]).get("evaluation", {})
+    shares = trial.get("shares", {})
     with store.connect() as db:
         candidates = leads(db, profile_id, profile, now) if Capability.LIVE in entry.capabilities else {}
         # A connectivity delay or service restart must not re-rank the day with
@@ -108,7 +134,8 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
             return [Query.model_validate_json(r["data"]) for r in existing if not r["attempted"]], candidates, None
         context.signals = set(candidates)
         if mode != "current":
-            context.history = load_history(db, provider, profile_id, now)
+            if not shares:
+                context.history = load_history(db, provider, profile_id, now)
             first = db.execute("SELECT min(started_at) FROM jobs WHERE profile=? AND provider=?",
                                (profile_id, provider)).fetchone()[0]
             context.first_seen = datetime.fromisoformat(first) if first else now
@@ -125,11 +152,24 @@ def schedule(store, job, entry, profile, origins, destinations, today, targets, 
         chosen = Selection([Decision(q, "explicit target") for q in targets[:context.budget]])
     else:
         chosen = STRATEGIES[name].select(space(), context)
-    shadow = STRATEGIES["adaptive"].select(space(), context) if mode == "shadow" else None
+    if shares and trial.get("balance_coverage") and profile.search.mode == "comprehensive" and targets is None:
+        chosen = balance(chosen, context.progress)
+    shadows = {}
+    if mode == "shadow":
+        if shares:
+            with store.connect() as db:
+                for budget, slots in shares.items():
+                    arm = int(budget)
+                    history = load_history(db, provider, profile_id, now, arm=arm, start=trial["start_utc"])
+                    shadow = replace(context, history=history, budget=slots,
+                                     offset=sum(h.attempts for h in history.values()), progress={})
+                    shadows[arm] = STRATEGIES["adaptive"].select(space(), shadow)
+        else:
+            shadows[1] = STRATEGIES["adaptive"].select(space(), context)
     with store.connect(write=True) as db:
         save_decisions(db, job, name, chosen, now)
-        if shadow:
-            save_decisions(db, job, "adaptive", shadow, now, shadow=True)
+        for arm, selection in shadows.items():
+            save_decisions(db, job, "adaptive", selection, now, shadow=arm)
     warning = "Provider request or spending budget exhausted" if not context.budget else None
     if context.budget and context.budget < profile.search.max_requests and len(chosen.chosen) == context.budget:
         warning = "Plan capped by remaining provider request or spending budget"

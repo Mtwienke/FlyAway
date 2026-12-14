@@ -116,7 +116,8 @@ class Store:
                 recent = conn.execute(
                     """SELECT j.id, j.snapshot FROM jobs j
                        WHERE j.profile=? AND j.provider=? AND j.created_at>=?
-                         AND (j.state IN ('queued','running','completed') OR EXISTS (
+                         AND (j.state IN ('queued','running','completed')
+                              OR (j.state='partial' AND json_type(j.snapshot,'$.evaluation')='object') OR EXISTS (
                              SELECT 1 FROM attempts a WHERE a.job=j.id
                                AND a.kind='discovery' AND a.request_sent IS NOT 0
                          ))

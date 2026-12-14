@@ -2,6 +2,29 @@
   "default_profile": "china-germany",
   "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai", "catch_up": true},
   "retention": {"raw_days": 14, "history_days": 365},
+  "providers": {
+    "aviasales": {
+      "enabled": true,
+      "options": {
+        "markets": ["ru", "us"], "method": "prices_for_dates",
+        "monthly": true, "direct": false, "limit": 30, "pages": 1
+      },
+      "limits": {
+        "per_second": 1, "per_minute": 30, "per_day": 100, "per_month": 2000,
+        "max_concurrent": 1, "timeout_seconds": 15, "retries": 0,
+        "min_refresh_seconds": 21600, "max_refresh_seconds": 259200, "ttl_seconds": 3600,
+        "cost_micros": 0, "daily_micros": 0, "monthly_micros": 0
+      }
+    }
+  },
+  "evaluation": {
+    "start": "2026-12-15",
+    "days": 14,
+    "profiles": ["january-core", "january-expansion"],
+    "discovery_provider": "aviasales",
+    "shadow_budgets": [25, 50, 100, 150],
+    "balance_coverage": true
+  },
   "profiles": {
     "china-germany": {
       "description": "Xi'an and China/Hong Kong to Germany · January 2027",
