@@ -50,6 +50,11 @@ def check():
         report = run(case)
         assert report["synthetic"] and report["scenario"] == case, case
         assert report["delivery"] == "delivered" and report["status"] == status, report
+        live = [job["coverage"] for job in report["jobs"] if job["mode"] == "live"]
+        cache = [job["coverage"] for job in report["jobs"] if job["mode"] == "cached"]
+        assert [c["provider_requests"] for c in live] == [108, 144], case
+        assert [c["successful"] for c in live] == ([72, 144] if case == "partial" else [108, 144]), case
+        assert sum(c["provider_requests"] for c in cache) == (0 if case in {"quota", "unavailable"} else 56), case
         messages = inbox()
         assert len(messages) == index, messages
         subject = messages[0]
@@ -58,7 +63,8 @@ def check():
             assert set(report["shadow"]) == {"25", "50", "100", "150"}
         if case == "opportunity":
             assert report["best_live_minor"] == 34000 and "check bags" in subject
-            assert report["signals"]["verified"] == 0
+            assert report["live_target_queries"] == 1 and report["signals"]["verified"] == 0
+            assert report["offers"]["live"][0]["change_minor"] == -9000
             before = api("/jobs")
             duplicate = run("duplicate")
             assert not duplicate["follow"] and not duplicate["recover"]
@@ -67,7 +73,11 @@ def check():
             assert report["offers"]["cached"][0]["price_minor"] == 32000
             assert not report["live_target_queries"] and "Daily summary" in subject
         if case == "partial":
-            assert "Partial coverage" in subject
+            assert "Partial coverage" in subject and live[0]["invalid"] == 36 and live[0]["empty"] == 1
+        if case == "quota":
+            assert [c["deferred"] for c in cache] == [24, 32] and not report["skipped"]
+        if case == "unavailable":
+            assert not cache and len(report["skipped"]) == 2
         if case == "offline":
             assert sum(job["connection_delays"] for job in report["jobs"]) == 2
         if case == "drop":
@@ -86,9 +96,12 @@ def check():
     while time.monotonic() < deadline and not any("operator action" in s for s in inbox()):
         time.sleep(0.5)
     messages = inbox()
-    assert any("operator action" in s for s in messages), messages
+    assert sum("operator action" in s for s in messages) == 1, messages
     assert sum("Monitoring failed" in s for s in messages) == 1
-    assert [row["status"] for row in api("/outbox")] == ["failed"]
+    outbox = api("/outbox")
+    assert [row["status"] for row in outbox] == ["failed"]
+    report = api(f"/batches/{outbox[0]['id']}")
+    assert report["scenario"] == "delivery-failure" and report["status"] == "completed"
     print("Both failure paths escalated; uncertain delivery is held for reconciliation.")
 
 

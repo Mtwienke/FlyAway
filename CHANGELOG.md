@@ -18,6 +18,7 @@
 
 - Provide a separate Docker Compose stack with synthetic providers, seeded history, published demo workflows and local SMTP capture. Add end-to-end checks for 11 scenarios.
 - Add rolling one-way dates, example profiles, preflight diagnostics, automatic dashboard snapshots, flexibility comparisons and a recorded walkthrough.
+- Use the running worker's exporter for manual refreshes. Keep valid cached quotes from earlier pages when pagination ends with an empty answer.
 
 ### Upgrade notes
 

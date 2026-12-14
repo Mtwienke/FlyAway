@@ -28,6 +28,44 @@ Lowest live search fares:
 
 ![Synthetic plans compared with the same day's live minimum](images/shadow.png)
 
+## How the message changes
+
+These are excerpts from Mailpit during an [end-to-end run](../scripts/check_demo.py) with synthetic data. Each scenario changes a different decision in n8n.
+
+### A cheaper cache indication
+
+```text
+[DEMO] FlyAway · Daily summary · 2026-12-14
+…
+Lowest live search fares:
+  CGO–DUS 2027-02-09 · 425.00 EUR · PARTIALLY_VERIFIED
+…
+Cached indications (may change):
+  CAN–BER 2027-02-14 · 320.00 EUR · uncertain ru
+```
+
+In `cached`, the €320 price came from the simulated `ru` market. The live search for that route and date did not reproduce it. The daily summary shows the lead; zero live searches met the €350 target.
+
+### An incomplete search
+
+```text
+[DEMO] FlyAway · Partial coverage · 2026-12-14
+…
+core · demo-live: 108 requests, 72/108 valid, 0 deferred, 1 empty, 36 failed, 71 rows · partial
+  One or more combinations did not return valid results
+…
+expansion · demo-live: 144 requests, 144/144 valid, 0 deferred, 0 empty, 0 failed, 144 rows · completed
+```
+
+In `partial`, the 36 invalid Zhengzhou responses leave 216/252 valid live answers. One answer explicitly reported no offers. That counts as a valid search; the 36 unknowns do not.
+
+### A failed search versus a failed send
+
+| Scenario | Mailpit subject | Result to inspect |
+|---|---|---|
+| `failed` | `[DEMO] FlyAway · Monitoring failed · 2026-12-14` | Neither provider supplied a valid answer. n8n delivered the failure report, then stopped at **Monitoring Failed**. The error workflow suppressed a second email. |
+| `delivery-failure` | `FlyAway · operator action required` | The searches completed. **Notify Once** failed and the error workflow sent an operator message. The batch remained `failed` in `/outbox` for [reconciliation](workflows.md#reconcile-an-uncertain-send). |
+
 ## Historical example · restricted live request
 
 An earlier version of the manual workflow attempted XIY → FRA on 2026-12-10 for 2027-01-05. It reached its Local Report node. Google redirected to consent, so the fare was **unknown**. This excerpt omits the execution identifier.
