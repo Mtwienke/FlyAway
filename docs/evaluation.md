@@ -1,6 +1,8 @@
 # FlyAway implementation and evaluation · 2026-12-13
 
-**Recommendation: keep the current schedule and collect shadow evidence first.** The heuristic missed the best expansion candidate in this replay. No production upgrade, workflow change, paid service, test email or new timer was activated.
+**Recommendation: keep the current schedule and collect shadow evidence first.** The heuristic missed the best expansion candidate in this replay. The December 13 results below describe the pre-deployment assessment.
+
+**December 14 update:** the [14-day evaluation](multi-provider.md#daily-evaluation) was deployed with the existing 08:00 Shanghai schedule. The fresh v2 backup, rehearsal and pre-deployment source agreed across all 11 original tables. After production migration and configuration sync, all 9,405 observations, 2,181 attempts, 1,232 query records and their timestamps matched the backup. Only the current profile configuration changed among the original tables. The combined workflow was exercised with isolated simulated providers; its scheduled evidence window is December 15–28.
 
 ## Initial assessment
 
@@ -93,5 +95,5 @@ First displayed-budget evidence in core: current/adaptive about 42.2h, uniform 2
 ## Checks and next steps
 
 - `.venv/bin/python -m unittest discover -s tests -v`: **50 passed**, including all original tests. A FastAPI/Starlette test-client deprecation warning remains. `docker compose config -q` passed. Tests used local fixtures, SQLite files and HTTP transports, including policy rejection, overnight offsets, concurrency, paginated accounting, shadow evidence and future-data perturbation.
-- No production deployment, end-to-end live n8n delivery, paid integration, live cross-verification or live grouped calendar test was performed. Fast Flights cannot substantiate baggage or checkout; Aviasales often lacks full segment identity. The system preserves uncertain matches.
+- The December 13 assessment excluded production deployment, end-to-end live n8n delivery, paid integration, live cross-verification and live grouped calendar tests. Fast Flights cannot substantiate baggage or checkout; Aviasales often lacks full segment identity. The system preserves uncertain matches.
 - Collect longer shadow histories, actual lead verification outcomes, per-market unique yield and sample propensities. Improve parsing/coverage diagnostics before modeling price trends. Compare several predetermined budgets and seeds on future data with a uniform holdout. Require better qualifying discovery and adequate coverage under the same budgets before switching strategies.

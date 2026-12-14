@@ -4,9 +4,17 @@ Self-hosted flight monitoring for an existing n8n instance. n8n schedules and po
 
 The daily workflow searches `january-core` followed by `january-expansion` at **08:00 Asia/Shanghai**. If the Mac sleeps through the start, n8n checks every 15 minutes while it is awake and queues any missing batch for that day. It uses two visible, unattended Chrome tabs in the dedicated Playwright profile. See [Playwright setup](#playwright-transport) and the [provider findings](docs/provider.md).
 
-## Optional providers and scheduling
+## January monitoring and shadow evaluation
 
-The checked-in profiles use the existing Fast Flights transport and current ordering. **Aviasales Data API, shadow mode and adaptive execution are opt-in.** Aviasales supplies cached indications; even a fresh response does not confirm availability, bags or checkout cost. A token alone activates nothing.
+**December 15–28, 2026 (Shanghai):** the scheduled workflow adds 24 Core and 32 Expansion Aviasales Data API lookups to the full 108 + 144 Fast Flights plan. It scores daily shadow budgets of 25, 50, 100 and 150 live lookups without sending those requests. On December 29 the schedule automatically returns to Fast Flights alone. Manual searches use Fast Flights throughout. Aviasales supplies cached indications; even a fresh response does not confirm availability, bags or checkout cost.
+
+Both January profiles check Google connectivity before starting live searches. When offline, FlyAway keeps the jobs pending and retries in 15 minutes. A streak of invalid results prompts a connection check; when online, the worker continues through the remaining routes. See [daily operation](docs/multi-provider.md#daily-evaluation) for the limits, recovery and report fields.
+
+```sh
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation
+docker compose exec -T flyaway python -m flyaway.cli get /schedule
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation/results
+```
 
 - [Operator and extension guide](docs/multi-provider.md): isolated [example profile](docs/profiles.example.json), Travelpayouts token, markets, quotas, shadow mode, diagnostics, migration and rollback.
 - [Implementation and evaluation report](docs/evaluation.md): December 2026 backup, historical statistics, bounded integration check, and chronological replay. The first simulation favors keeping adaptive execution off.
@@ -28,7 +36,7 @@ docker network create --internal flyaway_internal
 docker network connect flyaway_internal n8n  # substitute the existing n8n container name if different
 
 # Current Playwright deployment (see the next section for initial Chrome setup).
-docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.yaml up -d --build --wait
+docker compose --env-file data/browser.env --env-file .keys.txt -f compose.yaml -f compose.browser.yaml up -d --build --wait
 docker compose ps
 docker compose logs -f flyaway
 docker compose stop
@@ -52,10 +60,10 @@ uv pip sync requirements-browser.txt
 .venv/bin/python scripts/setup_browser_bridge.py --headed --tabs 2
 install -m 644 data/local.flyaway.browser.plist "$HOME/Library/LaunchAgents/local.flyaway.browser.plist"
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.flyaway.browser.plist"
-docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.yaml up -d --build --wait
+docker compose --env-file data/browser.env --env-file .keys.txt -f compose.yaml -f compose.browser.yaml up -d --build --wait
 ```
 
-`data/` is ignored and contains the dedicated browser profile, token and bridge log. Use `launchctl print "gui/$(id -u)/local.flyaway.browser"` for local status. If the browser needs a new consent choice, let the current job finish before opening the visible probe. The unattended browser stops when Google requests consent or challenges access. It only opens the stock Flights entry point for automated results; the `/travel/flights/search` links in reports are for manual review.
+`data/` is ignored and contains the dedicated browser profile, token and bridge log. [Set the Aviasales token](docs/multi-provider.md#starting-with-aviasales) in `.keys.txt`; omit that `--env-file` argument for a browser-only install. Use `launchctl print "gui/$(id -u)/local.flyaway.browser"` for local status. After upgrading an existing KeepAlive bridge, let the current job finish, then reload its code with `launchctl kill SIGTERM "gui/$(id -u)/local.flyaway.browser"`. This is required for the new authenticated `/connectivity` endpoint. If the browser needs a new consent choice, let the current job finish before opening the visible probe. The unattended browser stops when Google requests consent or challenges access. It only opens the stock Flights entry point for automated results; the `/travel/flights/search` links in reports are for manual review.
 
 With the override, unqualified CLI searches still use the one-query `china-germany-browser-pilot` profile. The n8n workflow selects its own two January profiles explicitly. The Mac must be running, awake, and logged in for the browser bridge to work. Use Compose without the override to switch back to direct HTTP if that transport becomes usable.
 
@@ -99,18 +107,18 @@ docker compose exec -T flyaway python -m flyaway.cli get '/jobs/JOB_ID/decisions
 
 ### Use n8n
 
-- **Current installation:** open [FlyAway — daily flight monitoring](http://127.0.0.1:5678/workflow/FlyAwayDaily2027) and use **Execute workflow** to run both January profiles on demand, with the same scope as the daily trigger. Open either profile's **Local Report** node or the saved execution to read its report.
+- **Current installation:** open [FlyAway — daily flight monitoring](http://127.0.0.1:5678/workflow/FlyAwayDaily2027) → **Executions** → the scheduled run → **Consolidated Daily Report**. Catch-up executions that found no new work end at **Nothing Due**. **Execute workflow** starts a real, manual Fast Flights search for both January profiles.
 - **Fresh import:** import [`n8n/flyaway.json`](n8n/flyaway.json) with **Import from File**, or use the following CLI commands once after checking that `FlyAwayDaily2027` is unused:
 
   ```sh
   docker exec n8n n8n list:workflow
   docker cp n8n/flyaway.json n8n:/tmp/flyaway-workflow.json
   docker exec n8n n8n import:workflow --input=/tmp/flyaway-workflow.json
-  docker exec -e N8N_RUNNERS_BROKER_PORT=5681 n8n n8n execute --id=FlyAwayDaily2027 --rawOutput
+  docker exec n8n n8n publish:workflow --id=FlyAwayDaily2027
   ```
 
-  The alternate broker port is for the CLI process only; it lets the CLI run alongside the existing n8n server. Use the UI's **Publish** (or **Activate** on older n8n) to enable the schedule, and **Unpublish** to stop scheduled runs. When changing the schedule, edit `default_schedule` in the configuration, restart FlyAway, then run `python scripts/build_workflow.py`, import and re-publish. With `catch_up: true`, the cron has one daily start time; FlyAway checks each profile against the current calendar day in the configured time zone before queuing it.
-- **Notifications:** `local` works immediately without credentials. For SMTP, set the profile's notification `channel` to `email`, add `email_from` and `email_to`, and restart FlyAway. Regenerate and import the workflow, then select your SMTP credential in the profile's **Send Email (configure SMTP)** node before publishing. The email branch claims a summary or alert once before sending and records the result. The report remains available locally.
+  Alternatively use the UI's **Publish** (or **Activate** on older n8n) to enable the schedule, and **Unpublish** to stop scheduled runs. When changing the schedule, edit `default_schedule` in the configuration, restart FlyAway, then run `python scripts/build_workflow.py`, import and re-publish. With `catch_up: true`, the cron has one daily start time; FlyAway checks each profile against the current calendar day in the configured time zone before queuing it.
+- **Notifications:** the evaluation uses local reporting only. Enabling SMTP and regenerating the workflow switches to the individual profile workflow instead of the evaluation. For SMTP, set the profile's notification `channel` to `email`, add `email_from` and `email_to`, and restart FlyAway. Regenerate and import the workflow, then select your SMTP credential in the profile's **Send Email (configure SMTP)** node before publishing. The email branch claims a summary or alert once before sending and records the result.
 
 ## Profiles and coverage
 
@@ -153,6 +161,7 @@ The deterministic suite uses generated response fixtures or a mocked provider an
 |---|---|
 | Consent redirect or access challenge | The report shows the persisted pause deadline; restarting will not clear it. For Playwright, regain normal access through the visible dedicated browser only if Google offers its ordinary consent choice. FlyAway never selects it. |
 | `Local Chrome bridge is unavailable` | Check that the Mac is awake and logged in, then check `launchctl print "gui/$(id -u)/local.flyaway.browser"` and `data/browser-bridge.log`. |
+| Google connectivity check failed or local check unavailable | Inspect `/schedule` for `retry_at` (UTC). Check the Mac's connection and that the running bridge has been upgraded. The worker retries automatically; a manual run is unnecessary. |
 | macOS says `python3.13` was blocked from modifying apps | Leave **Privacy & Security → App Management** off for Python. macOS attributed the request to Python because it launched Google Chrome; FlyAway does not need permission to modify installed apps. Chrome still reached Google Flights with that permission denied. |
 | Google error payload or unrecognized results | Check `docker compose logs flyaway` and the retained attempt body. Upstream errors and unrecognized layouts are excluded from coverage. |
 | n8n cannot reach FlyAway | Check `docker compose ps`, the shared bridge and `docker exec n8n node -e 'fetch("http://flyaway:8000/health").then(async r=>console.log(r.status,await r.text()))'`. |

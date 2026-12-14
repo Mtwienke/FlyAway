@@ -4,7 +4,7 @@
 
 Register with [Travelpayouts](https://app.travelpayouts.com/profile/api-token), then copy the API token from Profile → API token into `TRAVELPAYOUTS_API_TOKEN`. A local, ignored `.keys.txt` may contain `TRAVELPAYOUTS_API_TOKEN=replace_with_your_token` on a single line. Pass it as an environment file; FlyAway does not parse the developer's home directory or bake keys into images. Keep `.keys.txt` ignored and private. Use `docker compose config -q` for validation; the full rendered config can contain secrets.
 
-The service needs **both** `providers.aviasales.enabled: true` and a profile listing `"providers": ["aviasales"]`. Without the token, that adapter reports a configuration error and other providers still run. The shipped `config/profiles.json` and n8n workflow use only their existing transport. The [example](profiles.example.json) is a separate config with no recipient, one economy adult, a January departure window, two markets, EUR 350 displayed budget, 40 hours, and required cabin and checked bags. Change expired dates before using.
+The service needs `providers.aviasales.enabled: true` and either a profile listing `"providers": ["aviasales"]` or a scheduled [evaluation](#daily-evaluation) selecting it for discovery. Without the token, that adapter reports a configuration error and other providers still run. The [example](profiles.example.json) is a separate config with no recipient, one economy adult, a January departure window, two markets, EUR 350 displayed budget, 40 hours, and required cabin and checked bags. Change expired dates before using.
 
 Run an isolated service from the repository root with its own DB and loopback port:
 
@@ -35,12 +35,47 @@ Inspect from another terminal. Only the `search` command below requests a real l
 .venv/bin/python -m flyaway.cli --url http://127.0.0.1:8011 get '/jobs/JOB_ID/decisions?shadow=true'
 ```
 
-For the browser deployment, merge just the desired provider block and profiles into the real config when ready. Supply both `--env-file data/browser.env --env-file .keys.txt` before `-f compose.yaml -f compose.browser.yaml`. A rebuild/recreate is required for new code and environment variables. Plan the migration first. Existing n8n only submits its two named profiles. To schedule a separate cached profile, submit `POST /jobs/daily` with `{"profile":"cached-example"}` from a scheduling node using the same catch-up convention, or `POST /jobs` with `{"profile":"cached-example","source":"schedule"}` on a separate timer. `/jobs/daily` checks the configured local day, trigger time, previous scope and pauses; `/jobs` uses the profile's minimum scheduled interval. Neither endpoint creates a recurring timer itself.
+For the browser deployment supply both `--env-file data/browser.env --env-file .keys.txt` before `-f compose.yaml -f compose.browser.yaml`. A rebuild/recreate is required for new code and environment variables. Plan the migration first. To schedule a separate cached profile, submit `POST /jobs/daily` with `{"profile":"cached-example"}` from a scheduling node using the same catch-up convention, or `POST /jobs` with `{"profile":"cached-example","source":"schedule"}` on a separate timer. `/jobs/daily` checks the configured local day, trigger time, previous scope and pauses; `/jobs` uses the profile's minimum scheduled interval. Neither endpoint creates a recurring timer itself.
+
+## Daily evaluation
+
+The `evaluation` block in `config/profiles.json` controls the scheduled batch. n8n keeps the 08:00 Asia/Shanghai trigger and the `:05`, `:20`, `:35`, `:50` catch-up checks from 08:00 through 23:50. It submits `POST /monitor` with `{"source":"schedule"}`. From **December 15 through December 28, 2026**, the worker processes Core cache → Core live → Expansion cache → Expansion live. Outside those 14 calendar days, and for `{"source":"manual"}`, only the two ordinary Fast Flights jobs run. Keep the block in place after the evaluation so the published workflow can still resolve its profiles and retrieve reports.
+
+| Daily plan | Core | Expansion | Total |
+|---|---:|---:|---:|
+| Aviasales `ru` and `us`, one monthly window, one page of up to 30 rows | 24 | 32 | 56 |
+| Fast Flights, January 7–15, two tabs, starts at least 2 s apart | 108 | 144 | 252 |
+| Shadow 25 | 11 | 14 | 25 |
+| Shadow 50 | 21 | 29 | 50 |
+| Shadow 100 | 43 | 57 | 100 |
+| Shadow 150 | 64 | 86 | 150 |
+
+The evaluation sets the Aviasales operator limits to 1/s, 30/min, 100/day, **2,000/month**, one concurrent request, 15 s timeout, no retries, 1 h TTL and 6 h minimum refresh. Missing cache data, invalid responses and provider pauses are reported separately. An empty monthly response does not establish that flights are unavailable. The 308 planned fare lookups are subject to runtime limits. Neither shadow plans nor lead comparisons issue extra fare requests.
+
+The live profile keeps its comprehensive set. `balance_coverage` interleaves queries lacking a prior successful answer with the others, without dropping any. During the evaluation, live job snapshots set `optimization.strategy=shadow` and `verify_cached=true`. Each daily shadow budget splits in proportion to profile size, with spare slots awarded by largest remainder. Each arm starts from the pre-trial history. During the trial it learns only from its own previously selected live queries and can see fresh cached signals. The integer `decisions.shadow` is 0 for actual execution, 1 for the ordinary full-budget shadow, or the daily budget for these four plans. Interrupted batches retain their recorded decisions.
+
+### Connection recovery
+
+Both January profiles set `search.connectivity_retry_minutes=15`, including after the evaluation. Before a live job, the authenticated Mac bridge checks `https://www.google.com/generate_204` for HTTP 204 with a short timeout. This sends no flight query and uses no search slot. An unavailable bridge or unreachable Google defers the pending live jobs together. SQLite stores the deadline; the worker wakes automatically after 15 minutes (longer if requested by the provider). Other providers remain eligible. The same-day queue survives restarts; a missed day closes as partial at the next local midnight.
+
+Four consecutive failed or invalid queries trigger another connection check rather than cancelling the rest of Core or Expansion. A transport failure can trigger an earlier check. When reachable, the batch continues. After an outage, the worker resumes the recorded plan at the remaining unattempted combinations; it does not replay completed searches or count invalid results as empty. A genuine restriction, challenge or consent request still stops searches and respects the provider pause. The profile's active time and request limits still apply. `GET /schedule` shows pending jobs, reasons and UTC `retry_at`. For an old bridge without `/connectivity`, see the [reload instructions](../README.md#playwright-transport).
+
+### Reading the evidence
+
+`POST /monitor` returns every accepted job ID and a `report_path`. n8n waits for the entire batch, backing off during connectivity delays. Repeated scheduled submissions reuse existing jobs; only newly submitted batches start report polling. Open **Consolidated Daily Report** in the saved n8n execution. The text and JSON show coverage and requests by job, lowest eligible displayed prices, cache-only prices on successfully checked routes, same-price route/date matches, stricter itinerary corroborations, comparable live price drops and example shadow selections. A price match alone never verifies an itinerary, baggage or checkout.
+
+```sh
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation
+docker compose exec -T flyaway python -m flyaway.cli get /evaluation/results
+docker compose exec -T flyaway python -m flyaway.cli get '/jobs/LIVE_JOB_ID/decisions?budget=50'
+```
+
+`/evaluation` shows the configured window and jobs. `/evaluation/results` groups reports by local evaluation day. Monetary JSON values are in minor units. Compare each arm's `best_minor`, gap to the observed live minimum (`regret_minor`), `target_queries` and missed observed target queries. A target query produced at least one eligible displayed fare within the profile budget. `unknown` includes selected queries lacking a valid response in that job. Incomplete coverage cannot show what an unobserved search would have found. Inspect `warnings` before drawing conclusions about smaller budgets.
 
 ## Data flow and scope
 
 1. FastAPI validates the profile and resolves the airport catalogue. A provider list selects existing registered IDs. An omitted list resolves to the selected Fast Flights transport (`fast-flights-playwright` with the bridge, `fast-flights` otherwise). A disabled, unsupported or unauthorized adapter gets skipped with a reason. Separate jobs isolate providers; the single SQLite worker processes them in order.
-2. The single-provider response remains `{id, created, reuse_reason}`. Multi-provider submissions also return `jobs` with provider IDs and `skipped`. The top-level ID is the first accepted job. CLI `--wait` follows all; existing n8n follows the primary only. Prefer separate profiles for separate n8n summaries. Daily notification deduplication remains per profile. No automatic fallback, cross-provider retries or extra triggers.
+2. The single-provider response remains `{id, created, reuse_reason}`. Multi-provider submissions also return `jobs` with provider IDs and `skipped`. The top-level ID is the first accepted job. CLI `--wait` follows all; the local monitoring workflow follows all submitted IDs through `/monitor`. Daily notification deduplication remains per profile. No automatic fallback, cross-provider retries or extra triggers.
 3. Each job snapshots the profile, markets/variants, capabilities, version and limits. A `Query` is one exact route and date pair, or one bounded outbound calendar window; passenger mix, cabin, method, market and direct constraint participate in its identity. Pages share progress and each has a charged attempt. `/jobs/targeted` preserves explicit one-way selection for the original transport. Country/inclusion/exclusion rules resolve to airports locally.
 4. The planner selects queries. `requests.admit` checks the provider inside the same `BEGIN IMMEDIATE` transaction that reserves the attempt. The adapter sends one request, normalizes `SearchResponse`, and the store commits outcome, rate information, optional allowed raw bytes, offers and provenance. Failures are retained separately from valid empty results. Provider errors never require passing raw upstream bodies to logs.
 5. `jobs` are executions; `queries` hold rotation progress; `attempts` are individual provider interactions; `observations.data` stores each normalized offer and its original retrieval timestamp alongside minor-unit price columns. `itineraries`, `baggage`, `verifications` and `notifications` retain their existing purpose. `observation_sources` adds provider, market, mode, provider times, match keys and event. `request_usage`, `decisions` and `enrichments` are separate evidence. Derived metrics are recomputed. Legacy attribution comes from the original job, never the current adapter. Unrecognized historical acquisition mode is `unknown`.
