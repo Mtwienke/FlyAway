@@ -1,7 +1,30 @@
 {
   "default_profile": "china-germany",
-  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai"},
+  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai", "catch_up": true},
   "retention": {"raw_days": 14, "history_days": 365},
+  "providers": {
+    "aviasales": {
+      "enabled": true,
+      "options": {
+        "markets": ["ru", "us"], "method": "prices_for_dates",
+        "monthly": true, "direct": false, "limit": 30, "pages": 1
+      },
+      "limits": {
+        "per_second": 1, "per_minute": 30, "per_day": 100, "per_month": 2000,
+        "max_concurrent": 1, "timeout_seconds": 15, "retries": 0,
+        "min_refresh_seconds": 21600, "max_refresh_seconds": 259200, "ttl_seconds": 3600,
+        "cost_micros": 0, "daily_micros": 0, "monthly_micros": 0
+      }
+    }
+  },
+  "evaluation": {
+    "start": "2026-12-15",
+    "days": 14,
+    "profiles": ["january-core", "january-expansion"],
+    "discovery_provider": "aviasales",
+    "shadow_budgets": [25, 50, 100, 150],
+    "balance_coverage": true
+  },
   "profiles": {
     "china-germany": {
       "description": "Xi'an and China/Hong Kong to Germany · January 2027",
@@ -120,6 +143,59 @@
         "timeout_seconds": 30,
         "retry_limit": 0,
         "max_consecutive_failures": 2,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    },
+    "january-core": {
+      "description": "January core · Xi'an, Zhengzhou and Chengdu Tianfu → four German gateways",
+      "currency": "EUR",
+      "date_from": "2027-01-07",
+      "date_through": "2027-01-15",
+      "origins": {"include": ["XIY", "CGO", "TFU"]},
+      "destinations": {"include": ["FRA", "MUC", "DUS", "BER"]},
+      "preferred_origins": ["XIY"],
+      "nearby_origins": ["CGO", "TFU"],
+      "major_destinations": ["FRA", "MUC", "DUS", "BER"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 108,
+        "max_seconds": 1080,
+        "connectivity_retry_minutes": 15,
+        "max_concurrent": 2,
+        "min_interval_seconds": 2,
+        "timeout_seconds": 25,
+        "retry_limit": 0,
+        "max_consecutive_failures": 4,
+        "max_rechecks": 0
+      },
+      "notifications": {"channel": "local"}
+    },
+    "january-expansion": {
+      "description": "January expansion · Beijing Capital, Shanghai Pudong, Guangzhou and Hong Kong → four German gateways",
+      "currency": "EUR",
+      "date_from": "2027-01-07",
+      "date_through": "2027-01-15",
+      "origins": {"include": ["PEK", "PVG", "CAN", "HKG"]},
+      "destinations": {"include": ["FRA", "MUC", "DUS", "BER"]},
+      "hub_origins": ["PEK", "PVG", "CAN", "HKG"],
+      "major_destinations": ["FRA", "MUC", "DUS", "BER"],
+      "max_duration_minutes": 2400,
+      "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "search": {
+        "mode": "comprehensive",
+        "max_requests": 144,
+        "max_seconds": 1440,
+        "connectivity_retry_minutes": 15,
+        "max_concurrent": 2,
+        "min_interval_seconds": 2,
+        "timeout_seconds": 25,
+        "retry_limit": 0,
+        "max_consecutive_failures": 4,
         "max_rechecks": 0
       },
       "notifications": {"channel": "local"}

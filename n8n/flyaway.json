@@ -1,6 +1,6 @@
 {
   "id": "FlyAwayDaily2027",
-  "name": "FlyAway — daily flight monitoring",
+  "name": "FlyAway · Daily monitoring",
   "active": false,
   "nodes": [
     {
@@ -10,7 +10,7 @@
       "typeVersion": 1.2,
       "position": [
         0,
-        0
+        -100
       ],
       "parameters": {
         "rule": {
@@ -18,98 +18,54 @@
             {
               "field": "cronExpression",
               "expression": "0 8 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "5,20,35,50 8-23 * * *"
             }
           ]
         }
       }
     },
     {
-      "id": "5ffe14bf-6d32-55a5-8b28-d2c47df1ae63",
-      "name": "Manual Test",
+      "id": "548d4d8d-7645-5f3a-aa32-ec3976f14516",
+      "name": "Manual Search",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
         0,
-        200
+        120
       ],
       "parameters": {}
     },
     {
-      "id": "ba16f5b0-7168-5a6d-9f55-9501141dc704",
-      "name": "Workflow Error",
-      "type": "n8n-nodes-base.stopAndError",
-      "typeVersion": 1,
-      "position": [
-        1480,
-        520
-      ],
-      "parameters": {
-        "errorMessage": "={{ 'FlyAway workflow error: ' + ($json.error?.message || $json.message || JSON.stringify($json.error || $json)) }}"
-      }
-    },
-    {
-      "id": "e4ec2a29-78e3-5c3d-a0de-27584b9387bc",
-      "name": "Load Search Profile",
+      "id": "e47fc596-dc6e-5348-93dd-f8432d7921c3",
+      "name": "Submit Daily Batch",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         220,
-        100
+        0
       ],
       "parameters": {
-        "url": "http://flyaway:8000/profiles/default",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "aef6e96e-8dff-538e-845f-ed5c01b3bab1",
-      "name": "Start Search",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        100
-      ],
-      "parameters": {
-        "url": "http://flyaway:8000/jobs",
+        "url": "http://flyaway:8000/monitor",
         "options": {
           "timeout": 15000
         },
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({profile: $json.id, source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual', ...($('Daily Schedule').isExecuted ? {} : {max_requests: 2})}) }}"
-      },
-      "onError": "continueErrorOutput"
+        "jsonBody": "={{ JSON.stringify({source: $('Daily Schedule').isExecuted ? 'schedule' : 'manual'}) }}"
+      }
     },
     {
-      "id": "324aa184-7dfd-5062-8931-ebdf65ac664a",
-      "name": "Poll Status",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        660,
-        100
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "bd745dd5-ff9b-51db-82e7-c73843866a02",
-      "name": "Job Still Running?",
+      "id": "28e8041c-ef96-5a64-8bcf-879bc43786ef",
+      "name": "Report Due?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        880,
-        100
+        440,
+        0
       ],
       "parameters": {
         "conditions": {
@@ -121,8 +77,8 @@
           },
           "conditions": [
             {
-              "id": "d4b7e119-919c-5f26-bdb3-b853911ab72b",
-              "leftValue": "={{ ['queued', 'running'].includes($json.state) }}",
+              "id": "9e56967a-1232-5d52-81a5-8449b98781e7",
+              "leftValue": "={{ $json.follow || $json.recover }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -137,126 +93,43 @@
       }
     },
     {
-      "id": "1ececd7b-f16f-5f5b-b26d-9e9fd1a05c41",
-      "name": "Wait 10 Seconds",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
-      "position": [
-        1100,
-        -180
-      ],
-      "parameters": {
-        "resume": "timeInterval",
-        "amount": 10,
-        "unit": "seconds"
-      },
-      "webhookId": "656d84e6-a935-5982-a70f-ab8999116690"
-    },
-    {
-      "id": "3688c793-b421-5070-92cc-3aa7e4d2c251",
-      "name": "Retrieve Report",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1100,
-        100
-      ],
-      "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/result",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "f6d9e75f-8359-58a3-bae8-5ae07e2e187f",
-      "name": "Evaluate Notifications and Format Report",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1320,
-        100
-      ],
-      "parameters": {
-        "jsCode": "const result = $input.first().json;\nconst notificationTypes = result.notifications.map(item => item.kind);\nconst priority = notificationTypes.includes('verified_alert') ? 'Confirmed price alert'\n  : notificationTypes.includes('summary') ? 'Daily summary' : 'Search report';\nreturn [{json: {\n  id: result.id, status: result.status, reason: result.reason,\n  subject: `FlyAway ${priority.toLowerCase()} · ${result.profile}`,\n  text: `${priority}\\n\\n${result.text}`,\n  coverage: result.coverage, notifications: result.notifications,\n  email: result.notifications.some(item => item.channel === 'email')\n}}];"
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "fe38a1f5-121d-5592-94f9-0a766c496dc1",
-      "name": "Email Configured and Due?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        1540,
-        100
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "111a2072-db1c-59e3-bd8b-9d1f6a2fefda",
-              "leftValue": "={{ $json.email === true }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "d6f35b79-21d8-58d8-9ffe-ec4cf3294268",
-      "name": "Local Report",
+      "id": "30fac0b7-14a3-5539-8682-43ee384a43ff",
+      "name": "Nothing Due",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1780,
-        300
+        660,
+        240
       ],
       "parameters": {}
     },
     {
-      "id": "4cdb7226-b271-56f7-af67-daa72d78bed4",
-      "name": "Claim Email Once",
+      "id": "898aad53-1ce5-5b86-a093-02f2c938edf1",
+      "name": "Collect All Providers",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1780,
-        -20
+        660,
+        0
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/claim",
+        "url": "=http://flyaway:8000{{ $('Submit Daily Batch').first().json.report_path }}",
         "options": {
           "timeout": 15000
-        },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ '{}' }}"
+        }
       },
-      "onError": "continueErrorOutput"
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
     },
     {
-      "id": "961af2f8-11a6-55c4-9373-df969ac5f42e",
-      "name": "Email Claimed?",
+      "id": "39dcf055-1b2a-5c50-bd24-332b3490fa10",
+      "name": "Batch Still Running?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2000,
-        -20
+        880,
+        0
       ],
       "parameters": {
         "conditions": {
@@ -268,8 +141,8 @@
           },
           "conditions": [
             {
-              "id": "31901e32-7c06-58f2-a628-2306cb20045f",
-              "leftValue": "={{ $json.ids.length > 0 }}",
+              "id": "28cb45fa-5fbc-518e-9dc8-682f3e93d7ab",
+              "leftValue": "={{ $json.provisional }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -284,326 +157,621 @@
       }
     },
     {
-      "id": "c41a7c88-c073-50ce-b2ca-d6f8d7dacfa7",
-      "name": "Send Email (configure SMTP)",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
+      "id": "e695660e-d331-575f-b827-287ada6273f7",
+      "name": "Wait for Batch",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
       "position": [
-        2220,
-        -120
-      ],
-      "parameters": {
-        "fromEmail": "={{ $('Load Search Profile').first().json.profile.notifications.email_from }}",
-        "toEmail": "={{ $('Load Search Profile').first().json.profile.notifications.email_to }}",
-        "subject": "={{ $('Evaluate Notifications and Format Report').first().json.subject }}",
-        "emailFormat": "text",
-        "text": "={{ $json.text }}",
-        "options": {
-          "appendAttribution": false
-        }
-      },
-      "onError": "continueErrorOutput"
-    },
-    {
-      "id": "5823465b-01c0-593d-896c-60475dd51c1c",
-      "name": "Record Delivery",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        2440,
+        880,
         -220
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/outcome",
-        "options": {
-          "timeout": 15000
-        },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ids: $('Claim Email Once').first().json.ids, status: 'delivered'}) }}"
+        "resume": "timeInterval",
+        "amount": "={{ $json.poll_seconds }}",
+        "unit": "seconds"
       },
-      "onError": "continueErrorOutput"
+      "webhookId": "8169a7b6-2c26-5912-80bd-791684466498"
     },
     {
-      "id": "d5889f99-5f08-597e-a50a-e0efbc26fd6c",
-      "name": "Record Email Error",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "1bf38be1-edb7-5948-9fb3-caa134ecfb37",
+      "name": "Monitoring Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
       "position": [
-        2440,
-        -20
+        1120,
+        0
       ],
       "parameters": {
-        "url": "=http://flyaway:8000/jobs/{{ $('Start Search').first().json.id }}/email/outcome",
-        "options": {
-          "timeout": 15000
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e500f232-5328-506f-964f-db3b19779f0c",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "completed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "completed"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d8a4d496-756b-529d-84e5-4f32091b4bfa",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "partial",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "partial"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d4a7f61e-2427-5ccb-83d9-ba03eb0eddb5",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "degraded",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "degraded"
+            }
+          ]
         },
-        "method": "POST",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ids: $('Claim Email Once').first().json.ids, status: 'failed'}) }}"
-      },
-      "onError": "continueErrorOutput"
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Escalate"
+        }
+      }
     },
     {
-      "id": "443b44d9-4851-53c7-a691-f188631c74a3",
-      "name": "Email Delivery Failed",
+      "id": "d3489e93-62ee-5e2f-8847-2e1e976fc924",
+      "name": "Worth Checking?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1350,
+        -180
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "96ec3191-2d46-51bf-b6e7-b3f27c72ac35",
+              "leftValue": "={{ $json.live_target_queries > 0 || $json.signals.material_drops > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9f2691d4-c7f7-5ef3-bba3-7c49ccc888e9",
+      "name": "Fare Opportunity",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1580,
+        -240
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5c45dd70-cf09-50ff-8e8d-bf8ff3853d1b",
+              "name": "headline",
+              "type": "string",
+              "value": "={{ $json.signals.verified ? 'Verified match' : $json.live_target_queries ? 'Displayed fare within budget · check bags and checkout' : 'Significant price drop' }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "3920d572-485f-5257-bb8a-49fee105c967",
+      "name": "Daily Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1580,
+        -60
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4dffc0e8-ab9d-56ec-9e5b-0c870edf3e47",
+              "name": "headline",
+              "type": "string",
+              "value": "Daily summary"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "ca3cd1db-fce6-513d-b322-b9ff74ca1f68",
+      "name": "Coverage Warning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1580,
+        120
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "907a42b0-52c2-57ba-b250-497860d844a1",
+              "name": "headline",
+              "type": "string",
+              "value": "={{ ($json.status === 'partial' ? 'Partial coverage' : 'Provider degraded') + ($json.live_target_queries ? ' · fare to check' : '') }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "2cec1451-8a99-5d5e-9a03-1c1d9d5fe928",
+      "name": "Operational Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1580,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f4aa9292-601c-5343-9f43-9d67511a023a",
+              "name": "headline",
+              "type": "string",
+              "value": "={{ 'Monitoring ' + $json.status }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "6732e45b-5802-5b67-a13d-5f41747959bd",
+      "name": "Prepare Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst batch = $('Submit Daily Batch').first().json;\nconst prefix = r.synthetic ? '[DEMO] ' : '';\nconst subject = `${prefix}FlyAway · ${r.headline} · ${r.day}`;\nconst text = `${subject}\\n\\n${r.text}\\n\\nReport ${batch.batch_id}`;\nreturn [{json: {batch_id: batch.batch_id, subject, text, status: r.status, report: r}}];"
+      }
+    },
+    {
+      "id": "6e5b2efa-af01-5da2-9a64-a69d0a311edc",
+      "name": "Notify Once",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        2040,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "FlyAwayNotify",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "5edb1249-3a97-57c1-84ff-144050f52199",
+      "name": "Escalation Required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2260,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "27fb7479-0420-53f6-93d0-1dd89990d28b",
+              "leftValue": "={{ $json.status === 'delivered' && !['completed','partial','degraded'].includes($('Prepare Notification').first().json.status) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fd0e5bb2-59d1-5ac2-9ae8-32a906fab8ee",
+      "name": "Monitoring Failed",
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        2660,
-        -20
+        2480,
+        -160
       ],
       "parameters": {
-        "errorMessage": "FlyAway SMTP delivery failed; see the Send Email node output."
+        "errorMessage": "={{ $('Prepare Notification').first().json.subject }}"
+      }
+    },
+    {
+      "id": "e92076b2-2b5e-5628-ac0e-eceb1492f1f6",
+      "name": "Consolidated Daily Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2480,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const delivery = $input.first().json;\nconst report = $('Prepare Notification').first().json.report;\nreturn [{json: {...report, delivery: delivery.status}}];"
+      }
+    },
+    {
+      "id": "a69a25fd-6f6d-5dd2-91b8-611a1a7852e8",
+      "name": "01 · Start once",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -460
+      ],
+      "parameters": {
+        "content": "### 01 · Start once\n08:00 Shanghai + catch-up checks. Manual runs use live profiles only.",
+        "width": 610,
+        "height": 140,
+        "color": 5
+      }
+    },
+    {
+      "id": "ea8753b5-a3c3-50d3-ba64-19823277f28e",
+      "name": "02 · Wait safely",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        610,
+        -460
+      ],
+      "parameters": {
+        "content": "### 02 · Wait safely\nPoll the saved batch ID. During an outage the worker sets the next check.",
+        "width": 460,
+        "height": 140,
+        "color": 4
+      }
+    },
+    {
+      "id": "9fd4a87f-b376-543e-badc-082263278cbb",
+      "name": "03 · Decide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1110,
+        -460
+      ],
+      "parameters": {
+        "content": "### 03 · Decide\nA cached quote is never a confirmed offer. Missing coverage always gets a warning.",
+        "width": 620,
+        "height": 140,
+        "color": 6
+      }
+    },
+    {
+      "id": "88b1e25c-5846-5ccc-92f9-6dc7d6e9841a",
+      "name": "04 · Deliver",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1770,
+        -460
+      ],
+      "parameters": {
+        "content": "### 04 · Deliver\nClaim once in a sub-workflow. Technical errors trigger the operator workflow.",
+        "width": 870,
+        "height": 140,
+        "color": 3
       }
     }
   ],
   "connections": {
-    "Load Search Profile": {
-      "main": [
-        [
-          {
-            "node": "Start Search",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Start Search": {
-      "main": [
-        [
-          {
-            "node": "Poll Status",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Poll Status": {
-      "main": [
-        [
-          {
-            "node": "Job Still Running?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Retrieve Report": {
-      "main": [
-        [
-          {
-            "node": "Evaluate Notifications and Format Report",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Evaluate Notifications and Format Report": {
-      "main": [
-        [
-          {
-            "node": "Email Configured and Due?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Claim Email Once": {
-      "main": [
-        [
-          {
-            "node": "Email Claimed?",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Delivery": {
-      "main": [
-        [
-          {
-            "node": "Local Report",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Email Error": {
-      "main": [
-        [
-          {
-            "node": "Email Delivery Failed",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Workflow Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Daily Schedule": {
       "main": [
         [
           {
-            "node": "Load Search Profile",
+            "node": "Submit Daily Batch",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Manual Test": {
+    "Manual Search": {
       "main": [
         [
           {
-            "node": "Load Search Profile",
+            "node": "Submit Daily Batch",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Job Still Running?": {
+    "Submit Daily Batch": {
       "main": [
         [
           {
-            "node": "Wait 10 Seconds",
+            "node": "Report Due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report Due?": {
+      "main": [
+        [
+          {
+            "node": "Collect All Providers",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Retrieve Report",
+            "node": "Nothing Due",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait 10 Seconds": {
+    "Collect All Providers": {
       "main": [
         [
           {
-            "node": "Poll Status",
+            "node": "Batch Still Running?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Email Configured and Due?": {
+    "Batch Still Running?": {
       "main": [
         [
           {
-            "node": "Claim Email Once",
+            "node": "Wait for Batch",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Local Report",
+            "node": "Monitoring Outcome",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Email Claimed?": {
+    "Wait for Batch": {
       "main": [
         [
           {
-            "node": "Send Email (configure SMTP)",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Local Report",
+            "node": "Collect All Providers",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Send Email (configure SMTP)": {
+    "Monitoring Outcome": {
       "main": [
         [
           {
-            "node": "Record Delivery",
+            "node": "Worth Checking?",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Record Email Error",
+            "node": "Coverage Warning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Coverage Warning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Operational Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Worth Checking?": {
+      "main": [
+        [
+          {
+            "node": "Fare Opportunity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Daily Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fare Opportunity": {
+      "main": [
+        [
+          {
+            "node": "Prepare Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Summary": {
+      "main": [
+        [
+          {
+            "node": "Prepare Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Coverage Warning": {
+      "main": [
+        [
+          {
+            "node": "Prepare Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operational Alert": {
+      "main": [
+        [
+          {
+            "node": "Prepare Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Notification": {
+      "main": [
+        [
+          {
+            "node": "Notify Once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Once": {
+      "main": [
+        [
+          {
+            "node": "Escalation Required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalation Required?": {
+      "main": [
+        [
+          {
+            "node": "Monitoring Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consolidated Daily Report",
             "type": "main",
             "index": 0
           }
@@ -615,9 +783,10 @@
   "settings": {
     "executionOrder": "v1",
     "timezone": "Asia/Shanghai",
-    "executionTimeout": 4500,
+    "executionTimeout": 61200,
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "all",
-    "saveManualExecutions": true
+    "saveManualExecutions": true,
+    "errorWorkflow": "FlyAwayErrors"
   }
 }

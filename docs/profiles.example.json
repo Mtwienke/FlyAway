@@ -1,0 +1,45 @@
+{
+  "default_profile": "cached-example",
+  "default_schedule": {"cron": "0 8 * * *", "timezone": "Asia/Shanghai", "catch_up": true},
+  "providers": {
+    "aviasales": {
+      "enabled": true,
+      "options": {
+        "markets": ["us", "ru"], "method": "prices_for_dates",
+        "monthly": true, "direct": false, "limit": 30, "pages": 1
+      },
+      "limits": {
+        "per_second": 1, "per_minute": 15, "per_day": 16, "per_month": 400,
+        "max_concurrent": 1, "timeout_seconds": 15, "retries": 0,
+        "backoff_seconds": 5, "jitter_seconds": 1,
+        "circuit_failures": 3, "cooldown_seconds": 300,
+        "ttl_seconds": 3600, "min_refresh_seconds": 21600, "max_refresh_seconds": 259200,
+        "cost_micros": 0, "daily_micros": 0, "monthly_micros": 0
+      }
+    }
+  },
+  "profiles": {
+    "cached-example": {
+      "description": "Cached indications · China to Germany",
+      "providers": ["aviasales"],
+      "trip": "one-way", "adults": 1, "cabin": "economy", "currency": "EUR",
+      "departure_timezone": "Asia/Shanghai",
+      "date_from": "2027-01-07", "date_through": "2027-01-15",
+      "origins": {"include": ["PEK", "CAN", "PVG", "TFU"]},
+      "destinations": {"include": ["FRA", "MUC"]},
+      "preferred_origins": ["CAN"], "major_destinations": ["FRA", "MUC"],
+      "max_duration_minutes": 2400, "budget": "350.00",
+      "baggage": {"cabin_bags": 1, "checked_bags": 1, "checked_kg": 20},
+      "preferences": {"max_stops": 2, "allow_self_transfer": false, "preferred_departure_hours": [8, 9, 10]},
+      "search": {
+        "mode": "comprehensive", "max_requests": 8, "max_seconds": 180,
+        "min_interval_seconds": 2, "max_rechecks": 0, "retry_limit": 0,
+        "optimization": {
+          "strategy": "shadow", "seed": 17, "exploit": 0.6, "explore": 0.25,
+          "expected_interval_hours": 24, "verify_cached": false
+        }
+      },
+      "notifications": {"channel": "local"}
+    }
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "id": "FlyAwayNotify",
+  "name": "FlyAway · Notifications",
+  "active": false,
+  "nodes": [
+    {
+      "id": "4a913d15-dd95-56c7-92cb-8e829bf047b1",
+      "name": "Report",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "6361db58-ecd7-5dd2-b2c9-52a2a4e496d9",
+      "name": "Claim Once",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "url": "=http://flyaway:8000/batches/{{ $json.batch_id }}/claim",
+        "options": {
+          "timeout": 15000
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}"
+      }
+    },
+    {
+      "id": "1257e4cc-8afa-529c-9cfd-a99ee2f93af3",
+      "name": "Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b32fa6a-1f61-510c-b692-2e7bb4a9013f",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6e9e6ec8-63c0-5910-be38-a8d345132794",
+      "name": "Already Handled",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        220
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2b63b6b0-5360-5833-a1a7-fe3b8e855609",
+              "name": "status",
+              "type": "string",
+              "value": "duplicate"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "43935743-5ea6-5b9d-a8d5-d26406d4033d",
+      "name": "Record Delivered",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        -120
+      ],
+      "parameters": {
+        "url": "=http://flyaway:8000/batches/{{ $('Report').first().json.batch_id }}/outcome",
+        "options": {
+          "timeout": 15000
+        },
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({claim: $('Claim Once').first().json.claim, status: 'delivered'}) }}"
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "446468a0-155d-5b0b-b50b-3c60c3a25f7c",
+      "name": "Local Report?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "999aad13-e6cc-5b9c-bfc2-20d8185236b0",
+              "leftValue": "={{ $json.channel === 'local' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0422a09f-bc5d-5c0f-aacb-ce77c566f897",
+      "name": "SMTP Not Configured",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "errorMessage": "Generate the SMTP workflow and configure the n8n credential."
+      }
+    },
+    {
+      "id": "f5c3d30a-4b79-5478-8eb5-181dede70b78",
+      "name": "One claim per batch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -300
+      ],
+      "parameters": {
+        "content": "### One claim per batch\nA second poller cannot send twice. Inspect unresolved claims in /outbox.",
+        "width": 650,
+        "height": 140,
+        "color": 5
+      }
+    },
+    {
+      "id": "64b63b57-90ff-539c-98ba-87dd3e66571d",
+      "name": "Delivery receipt",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -350
+      ],
+      "parameters": {
+        "content": "### Delivery receipt\nOnly the receipt can be retried automatically. Never repeat an uncertain SMTP send.",
+        "width": 750,
+        "height": 140,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Report": {
+      "main": [
+        [
+          {
+            "node": "Claim Once",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Once": {
+      "main": [
+        [
+          {
+            "node": "Claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claimed?": {
+      "main": [
+        [
+          {
+            "node": "Local Report?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Handled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local Report?": {
+      "main": [
+        [
+          {
+            "node": "Record Delivered",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "SMTP Not Configured",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "executionTimeout": 120,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  }
+}

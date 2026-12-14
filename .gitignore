@@ -4,6 +4,16 @@
 .venv/
 __pycache__/
 .pytest_cache/
+.ruff_cache/
 *.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.har
+*.eml
+*.pem
+*.key
 /data/
 .DS_Store
+.keys.txt

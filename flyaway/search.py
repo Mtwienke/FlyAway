@@ -1,12 +1,14 @@
 from bisect import insort
 from dataclasses import dataclass
 from datetime import date, timedelta
+from calendar import monthrange
 from heapq import nsmallest
 from itertools import product
 from operator import itemgetter
 from typing import Iterable, Iterator
 
 from .config import Profile
+from .matching import physical_key
 from .models import FieldState, Offer, Outcome, Query, Verification, parse_money
 
 
@@ -22,12 +24,32 @@ def departure_days(profile: Profile, today: date) -> list[date]:
     return [start + timedelta(days=n) for n in range((profile.date_through - start).days + 1)]
 
 
-def plan(profile: Profile, origins: list[str], destinations: list[str], today: date) -> Iterator[Query]:
-    for origin, destination, day in product(origins, destinations, departure_days(profile, today)):
-        yield Query(
-            origin=origin, destination=destination, day=day, adults=profile.adults,
-            cabin=profile.cabin, currency=profile.currency, language=profile.language,
-        )
+def windows(profile: Profile, today: date, monthly=False):
+    day = max(today, profile.date_from)
+    while day <= profile.date_through:
+        through = min(profile.date_through, day.replace(day=monthrange(day.year, day.month)[1])) if monthly else day
+        if profile.return_from:
+            back = max(profile.return_from, day)
+            while back <= profile.return_through:
+                yield day, None, back
+                back += timedelta(days=1)
+        else:
+            yield day, through if monthly else None, None
+        day = through + timedelta(days=1)
+
+
+def plan(profile: Profile, origins: list[str], destinations: list[str], today: date, variants=None) -> Iterator[Query]:
+    variants = variants or [{}]
+    for variant in variants:
+        options = dict(variant)
+        monthly = options.pop("monthly", False)
+        for origin, destination, dates in product(origins, destinations, windows(profile, today, monthly)):
+            day, through, back = dates
+            yield Query(
+                origin=origin, destination=destination, day=day, through=through, return_day=back,
+                adults=profile.adults, children=profile.children, infants=profile.infants,
+                cabin=profile.cabin, currency=profile.currency, language=profile.language, **options,
+            )
 
 
 def order_queries(
@@ -120,7 +142,7 @@ def assess(
     failed, unknown = [], []
     budget = parse_money(profile.budget, profile.currency).minor
     near_budget = budget + parse_money(profile.notifications.near_budget_extra, profile.currency).minor
-    base = offer.base_price if offer.base_price and offer.base_price.currency == profile.currency else None
+    base = offer.comparable_price(profile.currency)
     total = offer.total_price if offer.total_price and offer.total_price.currency == profile.currency else None
     if base is None:
         unknown.append("displayed price in configured currency")
@@ -138,6 +160,43 @@ def assess(
         unknown.append("scheduled departure or arrival time")
     if not offer.identity(""):
         unknown.append("complete segment identifiers for itinerary recheck")
+    if profile.trip == "round-trip" and not offer.onward:
+        unknown.append("return journey")
+    if offer.cabin and offer.cabin != profile.cabin:
+        failed.append("wrong cabin")
+    if offer.indicative and not offer.cabin:
+        unknown.append("cabin class")
+    prefs = profile.preferences
+    for leg in (offer, *offer.onward):
+        airports = {leg.origin, leg.destination}
+        for segment in leg.segments:
+            airports.update((segment.origin, segment.destination))
+        if airports.intersection(prefs.exclude_airports):
+            failed.append("excluded airport")
+        elif prefs.exclude_airports and not leg.segments and leg.stops != 0:
+            unknown.append("connection airports")
+        if prefs.max_stops is not None:
+            if leg.stops is None:
+                unknown.append("stop count")
+            elif leg.stops > prefs.max_stops:
+                failed.append("too many stops")
+        if prefs.min_connection is not None or prefs.max_layover is not None:
+            if leg.stops is None or leg.stops > len(leg.layovers):
+                unknown.append("connection times")
+            for stop in leg.layovers:
+                if stop.minutes is None:
+                    unknown.append("connection time")
+                elif prefs.max_layover is not None and stop.minutes > prefs.max_layover:
+                    failed.append("layover too long")
+                elif prefs.min_connection is not None and stop.minutes < prefs.min_connection:
+                    failed.append("connection too short")
+    change = offer.airport_change
+    if any(s.arrival_airport != s.departure_airport for leg in (offer, *offer.onward) for s in leg.layovers):
+        change = True
+    for allow, actual, label in [(prefs.allow_airport_change, change, "airport change"),
+                                 (prefs.allow_self_transfer, offer.self_transfer, "self-transfer")]:
+        if not allow and actual is not False:
+            (failed if actual else unknown).append(label)
     bag = offer.baggage
     for required, state, count, label in [
         (profile.baggage.cabin_bags, bag.cabin_state, bag.cabin_bags, "cabin baggage"),
@@ -182,10 +241,16 @@ def matches(initial: Offer, followup: Offer, provider: str) -> bool:
     identity = initial.identity(provider)
     return bool(
         identity and identity == followup.identity(provider)
+        and physical_key(initial) is not None and physical_key(initial) == physical_key(followup)
         and not initial.indicative and not followup.indicative
         and initial.departure == followup.departure and initial.arrival == followup.arrival
         and initial.base_price is not None and initial.base_price == followup.base_price
         and initial.duration_minutes is not None and initial.duration_minutes == followup.duration_minutes
         and initial.baggage == followup.baggage and initial.total_price == followup.total_price
         and initial.booking_provider == followup.booking_provider
+        and initial.cabin == followup.cabin and initial.fare_family == followup.fare_family
+        and initial.self_transfer == followup.self_transfer and initial.airport_change == followup.airport_change
+        and initial.fees == followup.fees and initial.taxes == followup.taxes
+        and initial.onward == followup.onward
+        and initial.metadata.get("fare_conditions") == followup.metadata.get("fare_conditions")
     )

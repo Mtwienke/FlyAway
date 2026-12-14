@@ -1,0 +1,19 @@
+name: flyaway-analytics
+services:
+  analytics:
+    build: ./analytics
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    volumes:
+      - type: bind
+        source: ./data/analytics
+        target: /snapshot
+        read_only: true
+        bind:
+          create_host_path: false

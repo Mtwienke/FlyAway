@@ -5,11 +5,12 @@ import json
 import sqlite3
 import time
 import unittest
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo
 
 from fast_flights.pb.flights_pb2 import Info
 from fastapi.testclient import TestClient
@@ -391,6 +392,97 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(gzip.decompress(raw.content), b"fixture response")
             self.assertIsNotNone(client.get(f"{job_url}/queries").json()["items"][0]["last_success"])
             self.assertEqual(client.post(f"{job_url}/email/claim").json()["ids"], [])
+
+    def test_targeted_job_searches_only_the_selected_pairs_and_dates(self):
+        root = Path(self.temp.name)
+        (root / "airports.csv").write_bytes((CONFIG / "airports.csv").read_bytes())
+        self.profile.date_through = self.profile.date_from + timedelta(days=8)
+        (root / "profiles.json").write_text(self.config.model_dump_json())
+        queries = [self.query, make_query(self.profile.date_through, origin="CGO", destination="MUC")]
+        targets = [
+            query.model_dump(mode="json", include={"origin", "destination", "day"}) for query in queries
+        ]
+        provider = FixtureProvider(*(SearchResponse([sample(query)], Outcome.RESULTS) for query in queries))
+        request = {"profile": self.profile_id, "targets": targets, "max_concurrent": 5, "min_interval_seconds": 0}
+        with TestClient(create_app(root, root / "targeted.sqlite", provider)) as client:
+            duplicate = client.post("/jobs/targeted", json={**request, "targets": [targets[0], targets[0]]})
+            self.assertEqual(duplicate.status_code, 422)
+            job = client.post("/jobs/targeted", json=request)
+            self.assertEqual(job.status_code, 202, job.text)
+            job_url = f"/jobs/{job.json()['id']}"
+            for _ in range(50):
+                report = client.get(f"{job_url}/result").json()
+                if not report.get("provisional"):
+                    break
+                time.sleep(0.01)
+            self.assertFalse(report.get("provisional"), report)
+            self.assertEqual(report["coverage"]["planned"], 2)
+            self.assertEqual(report["coverage"]["results"], 2)
+            self.assertEqual([call.args[0] for call in provider.search.await_args_list], queries)
+            progress = client.get(f"{job_url}/queries").json()
+            self.assertEqual(progress["total"], 2)
+            self.assertEqual([Query.model_validate(item["query"]) for item in progress["items"]], queries)
+
+    def test_daily_catch_up_uses_local_day_and_ignores_limited_manual_jobs(self):
+        root = Path(self.temp.name)
+        (root / "airports.csv").write_bytes((CONFIG / "airports.csv").read_bytes())
+        self.profile.origins.countries = []
+        self.profile.origins.include = ["XIY"]
+        self.profile.destinations.countries = []
+        self.profile.destinations.include = ["FRA", "BER"]
+        self.profile.nearby_origins = []
+        self.profile.hub_origins = []
+        self.profile.major_destinations = ["FRA", "BER"]
+        self.profile.date_through = self.profile.date_from
+        self.profile.search.max_requests = 2
+        self.profile.search.min_interval_seconds = 0
+        self.config.default_schedule.catch_up = True
+        (root / "profiles.json").write_text(self.config.model_dump_json())
+        provider = FixtureProvider(*(SearchResponse([], Outcome.EMPTY) for _ in range(7)))
+        zone = ZoneInfo(self.config.default_schedule.timezone)
+        now = utcnow().astimezone(zone).replace(hour=7, minute=50)
+        payload = {"profile": self.profile_id}
+
+        with (
+            patch("flyaway.api.utcnow", side_effect=lambda: now.astimezone(UTC)),
+            patch("flyaway.store.utcnow", side_effect=lambda: now.astimezone(UTC)),
+            patch("flyaway.runner.utcnow", side_effect=lambda: now.astimezone(UTC)),
+            TestClient(create_app(root, root / "catch-up.sqlite", provider)) as client,
+        ):
+            def wait_for_search(job_id):
+                for _ in range(50):
+                    report = client.get(f"/jobs/{job_id}/result").json()
+                    if not report.get("provisional"):
+                        return report
+                    time.sleep(0.01)
+                self.fail(f"Search {job_id} did not finish")
+
+            def daily():
+                response = client.post("/jobs/daily", json=payload)
+                self.assertEqual(response.status_code, 202)
+                return response.json()
+
+            self.assertEqual(daily()["reuse_reason"], "not_due")
+            now = now.replace(hour=21)
+            limited = client.post("/jobs", json={**payload, "max_requests": 1}).json()
+            self.assertEqual(wait_for_search(limited["id"])["coverage"]["attempted"], 1)
+
+            today = daily()
+            self.assertTrue(today["created"])
+            self.assertEqual(wait_for_search(today["id"])["coverage"]["attempted"], 2)
+            self.assertEqual(daily(), {"id": today["id"], "created": False, "reuse_reason": "already_ran_today"})
+
+            now = (now + timedelta(days=1)).replace(hour=8)
+            tomorrow = daily()
+            self.assertTrue(tomorrow["created"])
+            self.assertNotEqual(tomorrow["id"], today["id"])
+            self.assertEqual(wait_for_search(tomorrow["id"])["coverage"]["attempted"], 2)
+
+            now += timedelta(days=1)
+            manual = client.post("/jobs", json=payload).json()
+            self.assertEqual(wait_for_search(manual["id"])["coverage"]["attempted"], 2)
+            self.assertEqual(daily()["id"], manual["id"])
+            self.assertEqual(provider.search.await_count, 7)
 
 
 if __name__ == "__main__":

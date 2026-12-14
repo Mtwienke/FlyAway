@@ -1,5 +1,6 @@
 *
 !Dockerfile
 !requirements.txt
-!flyaway/
-!flyaway/**
+!flyaway/*.py
+!flyaway/*.sql
+!analytics/export.py
