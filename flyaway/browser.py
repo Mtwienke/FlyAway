@@ -124,6 +124,8 @@ async def search_in_window(
     if window.rejected:
         return SearchResponse([], Outcome.BLOCKED, error=window.rejected, request_sent=False)
     page = window.page
+    if page.is_closed():
+        return SearchResponse([], Outcome.FAILED, error="Chrome tab is closed", request_sent=False)
     app = FastFlights()
     url = f"{STOCK_URL}?{urlencode(app.build_query(query).params())}"
     try:
@@ -150,8 +152,9 @@ async def search_in_window(
                 return SearchResponse([], Outcome.BLOCKED, error=problem)
             return result
     except (BrowserError, TimeoutError):
-        # A local Chrome network error page is a failed navigation, not a Google restriction.
-        local_error = page.url == "about:blank" or page.url.startswith("chrome-error://")
+        # A closed Playwright page retains its *previous* URL. Only an actual
+        # guard rejection is evidence of a redirect after the tab disappears.
+        local_error = page.is_closed() or page.url == "about:blank" or page.url.startswith("chrome-error://")
         if problem := window.rejected or (None if local_error else navigation_problem(page.url)):
             return SearchResponse([], Outcome.BLOCKED, error=problem)
         return SearchResponse([], Outcome.FAILED, error="Browser navigation did not finish", request_sent=None)

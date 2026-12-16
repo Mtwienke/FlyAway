@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import httpx
 
 from flyaway.browser_provider import BROWSER_RESULT, BrowserRequest, FastFlightsPlaywright
-from flyaway.connectivity import check_google
+from flyaway.connectivity import Connectivity, check_google
 from flyaway.models import Outcome, Query, SearchResponse
 
 QUERY = Query(
@@ -99,14 +99,125 @@ class BrowserBridgeTests(unittest.TestCase):
                 self.assertEqual(search.await_args.args[0], QUERY)
                 self.assertEqual(search.await_args.kwargs, {"headed": True})
 
+    def test_preflight_reports_lost_tabs_and_defers_until_repair_succeeds(self):
+        from fastapi.testclient import TestClient
+        from playwright.async_api import Error as BrowserError
+
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import create_bridge
+
+        closed, fresh = Mock(), Mock()
+        closed.is_closed.return_value = True
+        fresh.is_closed.return_value = False
+        closed.context.new_page = AsyncMock(side_effect=[BrowserError("Unavailable"), fresh])
+        browser = Mock()
+        browser.__aenter__ = AsyncMock(return_value=BrowserWindow(closed, interactive=False))
+        browser.__aexit__ = AsyncMock(return_value=False)
+        with (
+            patch("flyaway.browser_bridge.open_browser", return_value=browser),
+            patch("flyaway.browser_bridge.guard_navigation", new_callable=AsyncMock) as guard,
+            patch("flyaway.browser_bridge.check_google", return_value=Connectivity(status="online")) as probe,
+            TestClient(create_bridge("test-token", tabs=1), headers={"Authorization": "Bearer test-token"}) as client,
+        ):
+            health = client.get("/health").json()
+            self.assertEqual((health["status"], health["open_tabs"]), ("degraded", 0))
+            closed.context.new_page.assert_not_awaited()
+            self.assertEqual(client.post("/connectivity").json()["status"], "offline")
+            probe.assert_not_awaited()
+            self.assertEqual(client.post("/connectivity").json()["status"], "online")
+            guard.assert_awaited_once()
+            health = client.get("/health").json()
+            self.assertEqual((health["status"], health["open_tabs"]), ("ok", 1))
+            self.assertEqual(health["peak_in_flight"], 0)
+
 
 @unittest.skipUnless(importlib.util.find_spec("playwright"), "optional Playwright dependencies are not installed")
 class BrowserPoolTests(unittest.IsolatedAsyncioTestCase):
+    def page(self, *, closed=False):
+        page = Mock(url="https://www.google.com/travel/flights/search", goto=AsyncMock(), close=AsyncMock())
+        page.is_closed.return_value = closed
+        return page
+
+    async def test_old_url_of_closed_tab_is_not_a_google_redirect(self):
+        from playwright.async_api import Error as BrowserError
+
+        from flyaway.browser import BrowserWindow, search_in_window
+
+        page = self.page(closed=True)
+        window = BrowserWindow(page, interactive=False)
+        deadline = asyncio.get_running_loop().time() + 5
+        result = await search_in_window(window, QUERY, deadline)
+        self.assertEqual(result.outcome, Outcome.FAILED)
+        self.assertIs(result.request_sent, False)
+        page.goto.assert_not_awaited()
+
+        # A tab lost during navigation has ambiguous transmission, even if its
+        # last URL happens to be outside the allowed entry point.
+        page.is_closed.side_effect = [False, True]
+        page.goto.side_effect = BrowserError("Target closed")
+        result = await search_in_window(window, QUERY, deadline)
+        self.assertEqual(result.outcome, Outcome.FAILED)
+        self.assertIsNone(result.request_sent)
+
+    async def test_closed_tab_repaired_once_and_guarded_before_use(self):
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import BrowserPool
+
+        old, fresh = self.page(closed=True), self.page()
+        old.context.new_page = AsyncMock(return_value=fresh)
+        pool = BrowserPool([BrowserWindow(old, interactive=False)])
+
+        async def lookup(window, query, deadline):
+            guard.assert_awaited_once_with(window)
+            self.assertIs(window.page, fresh)
+            return SearchResponse([], Outcome.EMPTY)
+
+        with (
+            patch("flyaway.browser_bridge.guard_navigation", new_callable=AsyncMock) as guard,
+            patch("flyaway.browser_bridge.search_in_window", side_effect=lookup),
+        ):
+            reply, problem = await asyncio.gather(pool.lookup(BrowserRequest(query=QUERY, timeout=5)), pool.prepare(2))
+        self.assertEqual(reply.outcome, Outcome.EMPTY)
+        self.assertIsNone(problem)
+        old.context.new_page.assert_awaited_once()
+
+    async def test_failed_guard_never_exposes_unguarded_tab_or_latches_restriction(self):
+        from playwright.async_api import Error as BrowserError
+
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import BrowserPool
+
+        old, fresh = self.page(closed=True), self.page()
+        old.context.new_page = AsyncMock(return_value=fresh)
+        pool = BrowserPool([BrowserWindow(old, interactive=False)])
+        with (
+            patch("flyaway.browser_bridge.guard_navigation", side_effect=BrowserError("Disconnected")),
+            patch("flyaway.browser_bridge.search_in_window", new_callable=AsyncMock) as lookup,
+        ):
+            result = await pool.lookup(BrowserRequest(query=QUERY, timeout=5))
+        lookup.assert_not_awaited()
+        fresh.close.assert_awaited_once()
+        self.assertEqual(result.outcome, Outcome.FAILED)
+        self.assertIs(result.request_sent, False)
+        self.assertIsNone(pool.restriction)
+        self.assertIs(pool.windows[0].page, old)
+
+    async def test_real_navigation_rejection_survives_tab_closure(self):
+        from flyaway.browser import BrowserWindow
+        from flyaway.browser_bridge import BrowserPool
+
+        page = self.page(closed=True)
+        pool = BrowserPool([BrowserWindow(page, interactive=False, rejected="Google returned an access challenge")])
+        result = await pool.prepare(2)
+        self.assertEqual(result.outcome, Outcome.BLOCKED)
+        self.assertIs(result.request_sent, False)
+        page.context.new_page.assert_not_called()
+
     async def test_parallel_lookups_use_distinct_tabs(self):
         from flyaway.browser import BrowserWindow
         from flyaway.browser_bridge import BrowserPool
 
-        windows = [BrowserWindow(Mock(), interactive=False) for _ in range(2)]
+        windows = [BrowserWindow(self.page(), interactive=False) for _ in range(2)]
         pool = BrowserPool(windows)
         both_started = asyncio.Event()
         active = []
@@ -129,7 +240,7 @@ class BrowserPoolTests(unittest.IsolatedAsyncioTestCase):
         from flyaway.browser import BrowserWindow
         from flyaway.browser_bridge import BrowserPool
 
-        pool = BrowserPool([BrowserWindow(Mock(), interactive=False)])
+        pool = BrowserPool([BrowserWindow(self.page(), interactive=False)])
         request = BrowserRequest(query=QUERY, timeout=5)
         restricted = SearchResponse([], Outcome.BLOCKED, raw=b"fixture", error="HTTP 429", retry_after=60)
         with patch("flyaway.browser_bridge.search_in_window", new_callable=AsyncMock, return_value=restricted) as lookup:

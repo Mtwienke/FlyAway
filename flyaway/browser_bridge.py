@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
@@ -12,6 +12,7 @@ from typing import Annotated
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from playwright.async_api import BrowserContext, Error as BrowserError
 
 from .browser import DEFAULT_PROFILE, BrowserWindow, guard_navigation, open_browser, search, search_in_window
 from .browser_provider import BrowserRequest
@@ -23,43 +24,81 @@ PORT = 8765
 logger = logging.getLogger("uvicorn.error")
 
 
+async def new_guarded_tab(context: BrowserContext) -> BrowserWindow:
+    window = BrowserWindow(await context.new_page(), interactive=False)
+    try:
+        await guard_navigation(window)
+    except BaseException:
+        with suppress(BrowserError):
+            await window.page.close()
+        raise
+    return window
+
+
 class BrowserPool:
     def __init__(self, windows: list[BrowserWindow]):
-        self.tabs: asyncio.Queue[tuple[int, BrowserWindow]] = asyncio.Queue()
-        for index, window in enumerate(windows, start=1):
-            self.tabs.put_nowait((index, window))
-        self.restriction: SearchResponse | None = None
+        self.windows = windows
+        self.tabs: asyncio.Queue[int] = asyncio.Queue()
+        for index in range(len(windows)):
+            self.tabs.put_nowait(index)
+        self.repair_lock = asyncio.Lock()
+        self._restriction: SearchResponse | None = None
         self.active = 0
         self.peak = 0
+
+    @property
+    def restriction(self) -> SearchResponse | None:
+        if self._restriction:
+            return self._restriction
+        for window in self.windows:
+            if window.rejected:
+                return SearchResponse([], Outcome.BLOCKED, error=window.rejected, request_sent=False)
+        return None
+
+    async def prepare(self, timeout: float) -> SearchResponse | None:
+        """Repair lost tabs in the same profile before spending a search slot."""
+        try:
+            async with asyncio.timeout(timeout), self.repair_lock:
+                for slot, window in enumerate(self.windows):
+                    if self.restriction:
+                        break
+                    if window.page.is_closed():
+                        self.windows[slot] = await new_guarded_tab(window.page.context)
+                        logger.info(json.dumps({"event": "browser_tab_replaced", "tab": slot + 1}))
+        except (BrowserError, TimeoutError):
+            if not self.restriction:
+                return SearchResponse([], Outcome.FAILED, error="Could not restore guarded Chrome tabs", request_sent=False)
+        if restriction := self.restriction:
+            return replace(restriction, raw=None, request_sent=False)
+        return None
 
     async def lookup(self, request: BrowserRequest) -> SearchResponse:
         deadline = asyncio.get_running_loop().time() + request.timeout
         try:
             async with asyncio.timeout_at(deadline):
-                slot, window = await self.tabs.get()
+                slot = await self.tabs.get()
         except TimeoutError:
             return SearchResponse([], Outcome.FAILED, error="No browser tab became available", request_sent=False)
         try:
-            if self.restriction:
-                # Another tab already found a restriction. No request was made for this query.
-                return replace(self.restriction, raw=None, request_sent=False)
+            if problem := await self.prepare(deadline - asyncio.get_running_loop().time()):
+                return problem
             self.active += 1
             self.peak = max(self.peak, self.active)
             try:
                 logger.info(json.dumps({
-                    "event": "browser_tab_started", "tab": slot, "in_flight": self.active,
+                    "event": "browser_tab_started", "tab": slot + 1, "in_flight": self.active,
                     "origin": request.query.origin, "destination": request.query.destination,
                     "day": str(request.query.day),
                 }))
-                result = await search_in_window(window, request.query, deadline)
+                result = await search_in_window(self.windows[slot], request.query, deadline)
                 if result.outcome == Outcome.BLOCKED:
-                    self.restriction = result
+                    self._restriction = result
                 return result
             finally:
                 self.active -= 1
         finally:
             self.tabs.task_done()
-            self.tabs.put_nowait((slot, window))
+            self.tabs.put_nowait(slot)
 
 
 def create_bridge(token: str, profile: Path = DEFAULT_PROFILE, *, headed: bool = False, tabs: int = 0) -> FastAPI:
@@ -77,9 +116,7 @@ def create_bridge(token: str, profile: Path = DEFAULT_PROFILE, *, headed: bool =
         async with open_browser(profile, 20, headed=headed) as first:
             windows = [first]
             for _ in range(1, tabs):
-                window = BrowserWindow(await first.page.context.new_page(), interactive=False)
-                await guard_navigation(window)
-                windows.append(window)
+                windows.append(await new_guarded_tab(first.page.context))
             app.state.pool = BrowserPool(windows)
             yield
 
@@ -91,19 +128,21 @@ def create_bridge(token: str, profile: Path = DEFAULT_PROFILE, *, headed: bool =
             raise HTTPException(401, "Chrome bridge authentication failed")
 
     @app.get("/health", dependencies=[Depends(authenticate)])
-    def health():
+    async def health():
         pool = app.state.pool
+        opened = sum(not w.page.is_closed() for w in pool.windows) if pool else 0
+        status = "blocked" if pool and pool.restriction else "ok" if opened == tabs else "degraded"
         return {
-            "status": "ok", "browser_mode": "headed" if headed else "headless",
+            "status": status, "open_tabs": opened, "browser_mode": "headed" if headed else "headless",
             "reusable_tabs": tabs, "peak_in_flight": pool.peak if pool else None,
         }
 
     @app.post("/connectivity", dependencies=[Depends(authenticate)])
     async def connectivity() -> Connectivity:
         pool = app.state.pool
-        if pool and pool.restriction:
-            return Connectivity(status="blocked", reason=pool.restriction.error or "Browser access restricted",
-                                retry_after=pool.restriction.retry_after or 0)
+        if pool and (problem := await pool.prepare(2)):
+            return Connectivity(status="blocked" if problem.outcome == Outcome.BLOCKED else "offline",
+                                reason=problem.error or "Browser unavailable", retry_after=problem.retry_after or 0)
         return await check_google()
 
     @app.post("/search", dependencies=[Depends(authenticate)])
