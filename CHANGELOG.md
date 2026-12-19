@@ -9,6 +9,7 @@ FlyAway’s original code and workflow definitions are now licensed under [MIT](
 - Split monitoring, report delivery and incident handling into three linked n8n workflows. Route partial coverage, provider degradation, price opportunities and failed monitoring separately.
 - Add SQLite schema v4 for report membership, single-consumer claims and delivery receipts. Recover completed, unclaimed scheduled reports after a lost poll. Hold uncertain SMTP sends for explicit reconciliation.
 - Match the local day and search scope before reusing a pending job. Exclude reused manual work from retrospective shadow scoring when it has no prior decisions.
+- Restore closed tabs and relaunch the dedicated Chrome session on the next connectivity check or search after Chrome exits. Preserve navigation guards, access restrictions and the existing search queue.
 
 ### Data and evaluation
 

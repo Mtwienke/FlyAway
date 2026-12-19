@@ -45,7 +45,9 @@ docker compose --env-file data/browser.env -f compose.yaml -f compose.browser.ya
 
 The setup script creates a private token and LaunchAgent configuration only if absent. `data/` contains the token, browser profile and log. Keep the checkout and `.venv` at their original paths. For an existing KeepAlive agent, finish any active job, then reload updated bridge code with `launchctl kill SIGTERM "gui/$(id -u)/local.flyaway.browser"`. A bridge predating `/connectivity` must be reloaded. Two reusable tabs still share the configured interval between search starts.
 
-Use a separate browser window for manual fare checks. The bridge's authenticated `/health` reports `open_tabs` alongside the configured `reusable_tabs`. If a tab closes, health becomes `degraded`. The next connectivity check or search recreates the tab in the same Chrome session and installs its navigation guard before use. A failed repair at preflight defers the January jobs for 15 minutes without spending live search slots. Closing a tab does not clear a genuine access restriction.
+Use a separate browser window for manual fare checks. With reusable tabs, the bridge's authenticated `/health` reports `browser_connected`, `open_tabs` and the configured `reusable_tabs`. It reports `degraded` if Chrome exits or a tab closes. Reading health leaves Chrome alone.
+
+The next authenticated connectivity check or search replaces closed tabs. If the entire Chrome session ended, the bridge waits for active lookups to finish, releases the old profile lock and relaunches Chrome with the same profile, display mode and tab count. Each tab gets its navigation guard before use. Recovery never replays a search or clears an access restriction. If preflight cannot restore the session, the January jobs retry after 15 minutes without spending live search slots.
 
 For the extended setup, [configure the Data API token](multi-provider.md#starting-with-aviasales), then run:
 
@@ -120,7 +122,7 @@ docker compose exec -T flyaway python -m flyaway.cli get /outbox
 | n8n cannot reach the worker | Run the `/health` command above. Check `docker network inspect flyaway_internal` for both containers. |
 | `Workflow is not active` at Notify Once | Confirm `FlyAwayNotify` and `FlyAwayErrors` are published in the same project and n8n has applied the publications. Check `/outbox` before any manual rerun. |
 | Bridge unavailable | Check that the Mac is awake and logged in, `launchctl print "gui/$(id -u)/local.flyaway.browser"`, `data/browser-bridge.log` and the token file used by Compose. Chrome does not require granting Python App Management access. |
-| `Could not restore guarded Chrome tabs` | Check `data/browser-bridge.log` for `browser_tab_replaced`. If Chrome itself quit and its session is gone, reload the idle bridge as described above. Pending jobs retry on their next connectivity check. |
+| `Could not relaunch Chrome` or `Could not restore guarded Chrome tabs` | Check `data/browser-bridge.log` for `browser_repair_failed`, `browser_relaunched` or `browser_tab_replaced`. Make sure no other process is using the dedicated profile. Leave the profile lock intact. If `/health` lacks `browser_connected`, reload the idle bridge as described above. |
 | Google connectivity failed | Check `retry_at` in `/schedule` (UTC). The worker retries automatically after 15 minutes. A restriction or consent request is a separate, persisted pause. |
 | Invalid results or no verified quote | Check the attempt states, `/providers` and unknown conditions in the report. An invalid layout is not an empty response. Fast Flights cannot substantiate baggage weight or checkout. |
 | Missing email | Inspect the notification sub-workflow, SMTP receipts and [outbox](workflows.md#reconcile-an-uncertain-send). Avoid automatic resends. |
